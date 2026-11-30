@@ -6,7 +6,7 @@ import { toolDescription, toolParameters } from "./tool-contract.js";
 export async function runMcp() {
   const client = new GraphClient();
   // Low-level registration intentionally preserves the shared raw JSON Schema.
-  const server = new Server({ name: "shared-ladybug-knowledge-graph", version: "0.2.0" }, { capabilities: { tools: {} } });
+  const server = new Server({ name: "mnemos", version: "0.2.0" }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [{ name: "knowledge_graph", description: toolDescription, inputSchema: JSON.parse(JSON.stringify(toolParameters)) }] }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     if (request.params.name !== "knowledge_graph") throw new McpError(ErrorCode.InvalidParams, "Unknown tool");

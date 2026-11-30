@@ -10,7 +10,7 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
 
   pi.registerTool({
     name: "knowledge_graph",
-    label: "Knowledge Graph",
+    label: "Mnemos Knowledge Graph",
     description: toolDescription,
     promptSnippet: "Store and query durable facts using the configured graph ontology",
     promptGuidelines: [
@@ -47,7 +47,7 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
       }
       const url = await graph.url();
       pi.sendMessage({ customType: "knowledge-graph-info", display: true,
-        content: `**Graph explorer:** ${url}\n\nLocal, read-only view. Search, filter, click nodes, and follow directed relationships. Use /kg schema for the ontology. This shared URL remains available after session shutdown or reload. No login is required for the read-only view.` });
+        content: `**Mnemos explorer:** ${url}\n\nLocal, read-only view. Search, filter, click nodes, and follow directed relationships. Use /kg schema for the ontology. This shared URL remains available after session shutdown or reload. No login is required for the read-only view.` });
       // Do not launch desktop processes in print/JSON/RPC mode or when explicitly asked for a URL.
       if (action !== "url" && ctx.mode === "tui") {
         try {

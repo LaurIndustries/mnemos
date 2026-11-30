@@ -1,18 +1,22 @@
 {
-  "name": "shared-ladybug-knowledge-graph",
+  "name": "@laurindustries/mnemos",
   "version": "0.2.0",
-  "description": "YAML-extensible shared LadybugDB graph with Pi, OpenCode and stdio MCP adapters",
+  "description": "Mnemos: a shared LadybugDB knowledge graph for Pi, OpenCode, MCP, and the CLI",
   "type": "module",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/LaurIndustries/knowledge-graph.git"
+    "url": "git+https://github.com/LaurIndustries/mnemos.git"
   },
-  "homepage": "https://github.com/LaurIndustries/knowledge-graph#readme",
+  "homepage": "https://github.com/LaurIndustries/mnemos#readme",
   "bugs": {
-    "url": "https://github.com/LaurIndustries/knowledge-graph/issues"
+    "url": "https://github.com/LaurIndustries/mnemos/issues"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "keywords": [
+    "mnemos",
     "pi-package",
     "knowledge-graph",
     "ladybugdb",

@@ -4,7 +4,7 @@ import { rename, rm, writeFile } from "node:fs/promises";
 import { GraphStore, type GraphState } from "./store.js";
 import { ACTIONS, type GraphInput } from "./ontology.js";
 import { fingerprint } from "./config.js";
-import { createExplorerHandler } from "./explorer.js";
+import { createExplorerHandler, explorerPaths } from "./explorer.js";
 import { descriptorPath, explorerEnabled, IDLE_MS, readEndpoint, SERVICE_VERSION, servicePort, startupLock, type ServiceEndpoint } from "./service-protocol.js";
 
 /** Shared read-only browser UI plus token-protected fixed-action API, all loopback-only. */
@@ -17,7 +17,6 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
   let stopping = false;
   let shutdown: Promise<void> | undefined;
   const browser = explorerEnabled() ? await createExplorerHandler(() => graph.snapshot(), "/", () => `http://127.0.0.1:${endpoint.port}`) : undefined;
-  const browserPaths = new Set(["/", "/index.html", "/app.js", "/style.css", "/cytoscape.js", "/api/graph"]);
   const server = createServer(async (req, res) => {
     const reply = (status: number, data: unknown) => {
       if (res.destroyed) return;
@@ -25,7 +24,7 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
       res.end(JSON.stringify(data, (_key, value) => typeof value === "bigint" ? Number(value) : value));
     };
     if (stopping) { reply(503, { error: "Knowledge graph service is stopping" }); return; }
-    if (browserPaths.has((req.url ?? "/").split("?")[0]!)) {
+    if (explorerPaths.has((req.url ?? "/").split("?")[0]!)) {
       if (!browser) { reply(404, { error: "Not found" }); return; }
       if (active >= 128) { reply(503, { error: "Knowledge graph service queue is full" }); return; }
       active++;

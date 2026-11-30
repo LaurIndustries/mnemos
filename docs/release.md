@@ -1,13 +1,13 @@
 # Release 0.2.0 (unreleased)
 
-The npm package is `shared-ladybug-knowledge-graph`. Confirm package ownership,
+The npm package is `@laurindustries/mnemos`. Confirm npm scope access,
 publication authorization, and the rights to publish the MIT-licensed source and
 bundled assets before releasing. Dependencies retain their own licenses.
 
 ## Before publishing
 
 - [x] Set npm repository, homepage, and issue tracker metadata for
-  [LaurIndustries/knowledge-graph](https://github.com/LaurIndustries/knowledge-graph).
+  [LaurIndustries/mnemos](https://github.com/LaurIndustries/mnemos).
 - [ ] Verify `.github/workflows/ci.yml` passes in GitHub. It checks Node 22.19.0
   and 24 on Linux x64.
 - [ ] Run `npm ci --include=optional`, `npm run validate:release`, and

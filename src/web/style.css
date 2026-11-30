@@ -2,8 +2,10 @@
 * { box-sizing: border-box; }
 body { margin: 0; height: 100dvh; display: flex; flex-direction: column; }
 header { display: flex; justify-content: space-between; align-items: center; padding: 14px 20px; border-bottom: 1px solid #293247; gap: 12px; }
-header > div, nav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-h1 { font-size: 20px; margin: 0; letter-spacing: -.5px; }
+.brand, nav { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.brand h1 { margin: 0; }
+.brand img { display: block; width: 142px; height: auto; }
+.brand-caption { color: #a6b8d1; font-size: 12px; font-weight: 600; }
 h2 { font-size: 15px; margin: 20px 0 10px; }
 h3 { font-size: 14px; color: #a4b8db; margin: 18px 0 8px; }
 p { color: #99a9c1; }

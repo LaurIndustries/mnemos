@@ -25,6 +25,13 @@ test("explorer serves local assets and bounded graph data, without mutation or c
     assert.equal(index.headers.get("access-control-allow-origin"), null);
     const html = await index.text();
     assert.match(html, /cytoscape\.js/);
+    assert.match(html, /<title>Mnemos · Knowledge Graph<\/title>/);
+    for (const [file, type] of [["mnemos-logo.svg", "image/svg+xml"], ["mnemos-icon.svg", "image/svg+xml"], ["mnemos-icon-32.png", "image/png"]]) {
+      const icon: Response = await fetch(new URL(file!, explorer.url));
+      assert.equal(icon.status, 200);
+      assert.equal(icon.headers.get("content-type"), type);
+      assert.ok((await icon.arrayBuffer()).byteLength > 100);
+    }
     assert.doesNotMatch(html, /<script>alert/);
     for (const asset of ["app.js", "style.css", "cytoscape.js"]) {
       const assetResponse: Response = await fetch(new URL(asset, explorer.url));

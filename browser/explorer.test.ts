@@ -30,6 +30,13 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("request", (request) => { if (!request.url().startsWith(new URL(explorer.url).origin)) external.push(request.url()); });
     await page.goto(explorer.url);
+    assert.equal(await page.title(), "Mnemos · Knowledge Graph");
+    assert.equal(await page.getByRole("heading", { level: 1, name: "Mnemos" }).count(), 1);
+    await page.waitForFunction(() => {
+      const logo = document.querySelector<HTMLImageElement>(".brand img");
+      return logo?.complete && logo.naturalWidth > 0;
+    });
+    assert.equal(await page.locator('link[rel=icon][type="image/svg+xml"]').getAttribute("href"), "mnemos-icon.svg");
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("4 total entities"));
     assert.equal(await page.locator(".entity").count(), 4);
     await page.locator("#search").fill("vpc");

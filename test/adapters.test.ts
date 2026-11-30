@@ -21,7 +21,7 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
   const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(process.env.KG_TEST_PACKAGE ?? ".", "scripts/mcp.mjs")], env: { ...process.env as Record<string,string>, PI_KNOWLEDGE_GRAPH_DB: db, PI_KNOWLEDGE_GRAPH_PORT: "0" }, stderr: "pipe" });
   const client = new Client({ name: "integration-test", version: "1" });
   try {
-    assert.equal(plugin.id, "shared-ladybug-knowledge-graph");
+    assert.equal(plugin.id, "mnemos");
     assert.deepEqual(registered.input, JSON.parse(JSON.stringify(toolParameters)));
     const context = { signal: new AbortController().signal };
     const created = await registered.execute({ action: "upsert_entity", id: "shared", entity_type: "Project", name: "Both hosts" }, context);

@@ -3,15 +3,20 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Pi · Knowledge Graph</title>
-  <link rel="icon" href="data:,">
+  <title>Mnemos · Knowledge Graph</title>
+  <link rel="icon" href="mnemos-icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="mnemos-icon.svg" type="image/svg+xml" sizes="any">
   <link rel="stylesheet" href="style.css">
   <script defer src="cytoscape.js"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
   <header>
-    <div><h1>Knowledge Graph</h1><span class="badge">local · read-only</span></div>
+    <div class="brand">
+      <h1><img src="mnemos-logo.svg" width="142" height="35" alt="Mnemos"></h1>
+      <span class="brand-caption">Knowledge graph</span>
+      <span class="badge">local · read-only</span>
+    </div>
     <nav aria-label="Graph actions">
       <button id="refresh">Refresh</button><button id="fit">Fit graph</button>
       <button id="layout">Re-layout</button><button id="schema">Schema</button>

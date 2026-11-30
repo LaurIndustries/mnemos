@@ -4,7 +4,7 @@ import { toolDescription, toolParameters } from "./tool-contract.js";
 // OpenCode 2's Plugin.define returns its argument unchanged. Use its published
 // type without bundling a second copy of the host SDK and its tooling.
 export default {
-  id: "shared-ladybug-knowledge-graph",
+  id: "mnemos",
   setup(ctx) {
     const client = new GraphClient();
     ctx.tool.transform((tools) => {

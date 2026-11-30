@@ -1,7 +1,9 @@
-# Shared LadybugDB knowledge graph
+# Mnemos
 
-`shared-ladybug-knowledge-graph` is an npm package with a YAML-extensible graph,
-CLI, native Pi and OpenCode 2 adapters, and a stdio MCP server. Hosts share one
+![Mnemos wordmark](docs/assets/mnemos-readme.svg)
+
+Mnemos is a YAML-extensible knowledge graph with a CLI, native Pi and OpenCode 2
+adapters, and a stdio MCP server. Hosts share one
 Node daemon per canonical database path. No embeddings or external DB server.
 
 **0.2.0 is unreleased and not published to npm yet.** Use a local directory or
@@ -18,19 +20,19 @@ Do not use `--omit=optional`. No browser installation is required for consumers.
 After publication (these registry commands are not available yet):
 
 ```bash
-npm install shared-ladybug-knowledge-graph@0.2.0
+npm install @laurindustries/mnemos@0.2.0
 # Or install the three command bins globally:
-npm install -g shared-ladybug-knowledge-graph@0.2.0
+npm install -g @laurindustries/mnemos@0.2.0
 ```
 
 From an obtained source directory:
 
 ```bash
-cd /path/to/knowledge-graph
+cd /path/to/mnemos
 npm ci
 npm pack
 # Install the resulting archive in a separate consumer project:
-npm install /path/to/knowledge-graph/shared-ladybug-knowledge-graph-0.2.0.tgz
+npm install /path/to/mnemos/laurindustries-mnemos-0.2.0.tgz
 ```
 
 Local adapters can load the directory after `npm ci`. Runtime TypeScript uses
@@ -41,9 +43,9 @@ Pi is an optional peer, absent from standalone production installations.
 ## Pi
 
 ```bash
-pi install /absolute/path/to/knowledge-graph
+pi install /absolute/path/to/mnemos
 # After publication only:
-pi install npm:shared-ladybug-knowledge-graph@0.2.0
+pi install npm:@laurindustries/mnemos@0.2.0
 ```
 
 Choose one source, not both. `--local` installs into a trusted project's settings.
@@ -58,13 +60,13 @@ starting the graph service. If the explorer is enabled, `/kg` opens it and
 In OpenCode 2 configuration, use the native `plugins` array:
 
 ```json
-{ "plugins": ["/absolute/path/to/knowledge-graph"] }
+{ "plugins": ["/absolute/path/to/mnemos"] }
 ```
 
 After publication, replace the local path with the pinned registry specifier:
 
 ```json
-{ "plugins": ["shared-ladybug-knowledge-graph@0.2.0"] }
+{ "plugins": ["@laurindustries/mnemos@0.2.0"] }
 ```
 
 The package root exports the native OpenCode 2 plugin, type-checked against
@@ -82,7 +84,7 @@ Generic client configuration (client formats differ):
   "mcpServers": {
     "knowledge-graph": {
       "command": "node",
-      "args": ["/absolute/path/to/knowledge-graph/scripts/mcp.mjs"],
+      "args": ["/absolute/path/to/mnemos/scripts/mcp.mjs"],
       "env": { "PI_KNOWLEDGE_GRAPH_DB": "/absolute/path/to/graph.lbug" }
     }
   }
@@ -90,7 +92,7 @@ Generic client configuration (client formats differ):
 ```
 
 For a consumer installation, replace the script path with
-`/absolute/path/to/project/node_modules/shared-ladybug-knowledge-graph/scripts/mcp.mjs`.
+`/absolute/path/to/project/node_modules/@laurindustries/mnemos/scripts/mcp.mjs`.
 A global installation also provides `knowledge-graph-mcp` on PATH.
 Stdout is protocol-only; diagnostics go to stderr. There is no HTTP MCP transport,
 raw Cypher, remote access or expanded authentication surface.
@@ -144,6 +146,6 @@ artifacts. See [operations, security, backup and coexistence](docs/operations.md
 - [CLI and shared tool actions](docs/cli.md)
 - [Operations and explorer limitations](docs/operations.md)
 - [Refresh: preview, ownership, pruning and scheduling](docs/refresh.md)
-- [Development and tests](docs/development.md)
+- [Development and tests](docs/development.md) · [Brand assets](docs/branding.md)
 - [Release checklist and known blockers](docs/release.md)
 - [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

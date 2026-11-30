@@ -2,6 +2,8 @@
 
 ## [0.2.0] - Unreleased
 
+- Mnemos branding, packaged explorer icons, and the `@laurindustries/mnemos`
+  npm name. CLI commands, `/kg`, tool names, and database locations are unchanged.
 - Standalone shared LadybugDB package with CLI, native Pi and OpenCode 2 adapters,
   and stdio MCP, sharing validation and one Node daemon per database.
 - YAML ontology, custom scalar attributes, directed endpoint constraints,

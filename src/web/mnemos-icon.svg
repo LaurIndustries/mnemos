@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-12 -7 355 355" role="img" aria-label="MNEMOS app icon">
+<defs><linearGradient id="metal" x2="0.8" y2="1"><stop stop-color="#faf9f5"/><stop offset="1" stop-color="#c6c7c8"/></linearGradient><linearGradient id="dark" x2="1" y2="1"><stop stop-color="#202327"/><stop offset="1" stop-color="#0c0e10"/></linearGradient></defs>
+<path d="M80 20H268L322 74V268L268 322H58L10 274V86Z" fill="url(#dark)" stroke="url(#metal)" stroke-width="15" stroke-linejoin="miter"/>
+<path d="M88 46H192L35 205V100Z" fill="#fff" opacity=".045"/>
+<path d="M211 314L282 244H311L241 314Z" fill="#00cce9"/>
+<g stroke="#f5f4ef" stroke-width="10" fill="none"><path d="M179 175L82 155M179 175L238 84M179 175L264 207M179 175L90 261"/></g>
+<g fill="#101215" stroke="#f5f4ef" stroke-width="11"><circle cx="82" cy="155" r="21"/><circle cx="238" cy="84" r="22"/><circle cx="264" cy="207" r="21"/><circle cx="90" cy="261" r="21"/><circle cx="179" cy="175" r="30"/></g>
+<g fill="#00cce9"><circle cx="82" cy="155" r="9"/><circle cx="238" cy="84" r="9"/><circle cx="264" cy="207" r="9"/><circle cx="90" cy="261" r="9"/><circle cx="179" cy="175" r="16"/></g>
+</svg>

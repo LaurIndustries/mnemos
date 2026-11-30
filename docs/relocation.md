@@ -2,7 +2,7 @@
 
 If you have an archived Pi extension (for example,
 `~/.pi/agent/extensions/pi-knowledge-graph`), its manifest may load a thin
-`src/loader.ts` that delegates to `/path/to/knowledge-graph/src/index.ts`.
+`src/loader.ts` that delegates to `/path/to/mnemos/src/index.ts`.
 That wrapper is local to your installation. Neither the archive nor the loader
 needs to be deleted.
 

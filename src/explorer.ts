@@ -9,12 +9,25 @@ export interface ExplorerServer {
   close(): Promise<void>;
 }
 
+const webAssets = {
+  "index.html": "text/html; charset=utf-8",
+  "app.js": "text/javascript; charset=utf-8",
+  "style.css": "text/css; charset=utf-8",
+  "mnemos-logo.svg": "image/svg+xml",
+  "mnemos-icon.svg": "image/svg+xml",
+  "mnemos-icon-32.png": "image/png",
+} as const;
+
+export const explorerPaths = new Set([
+  "/", "/cytoscape.js", "/api/graph", ...Object.keys(webAssets).map(file => `/${file}`),
+]);
+
 /** Read-only handler reusable by the shared HTTP service and isolated explorer tests. */
 export async function createExplorerHandler(snapshot: () => Promise<GraphSnapshot>, base: string, getOrigin: () => string) {
   const require = createRequire(import.meta.url);
   const assets = new Map<string, { type: string; data: Buffer }>();
-  for (const [file, type] of [["index.html", "text/html"], ["app.js", "text/javascript"], ["style.css", "text/css"]]) {
-    assets.set(file!, { type: `${type}; charset=utf-8`, data: await readFile(new URL(`./web/${file}`, import.meta.url)) });
+  for (const [file, type] of Object.entries(webAssets)) {
+    assets.set(file, { type, data: await readFile(new URL(`./web/${file}`, import.meta.url)) });
   }
   assets.set("cytoscape.js", { type: "text/javascript; charset=utf-8", data: await readFile(require.resolve("cytoscape/dist/cytoscape.min.js")) });
   return async (req: IncomingMessage, res: ServerResponse) => {
