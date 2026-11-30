@@ -1,0 +1,8 @@
+{
+  "repoRoots": ["~/git"],
+  "kubeconfigDirectories": ["~/.kube"],
+  "kubeconfigFiles": [],
+  "azureSubscriptions": false,
+  "contextEnvironments": {},
+  "repoKinds": {}
+}

@@ -1,0 +1,60 @@
+# Authoritative ontology. Identifiers are case-sensitive ASCII names.
+version: 5
+entities:
+  Project:
+    description: A logical project that groups repositories.
+    attributes: {}
+  Repo:
+    description: A Git repository classified by configuration kind.
+    attributes:
+      kind:
+        type: string
+        enum: [terraform-module, terragrunt, generic]
+        required: true
+        immutable: true
+        description: Required on creation. Repository configuration kind; cannot change.
+      localPath:
+        type: string
+        maxLength: 4096
+        description: Optional. Local checkout path; metadata only, never accessed.
+      gitlabUrl:
+        type: string
+        maxLength: 2000
+        description: Optional. GitLab web or clone URL; metadata only, never fetched.
+  Environment:
+    description: A named deployment environment; never infer stage from its name.
+    attributes:
+      stage:
+        type: string
+        enum: [production, nonproduction]
+        description: Optional. Verified environment stage; omit when unknown.
+  K8sContext:
+    description: A named Kubernetes client context; metadata, not credentials or proof of deployment.
+    attributes: {}
+  AzureSubscription:
+    description: An Azure subscription; metadata, not credentials or proof of deployment.
+    attributes: {}
+relationships:
+  HAS_REPO:
+    from: {entity_type: Project}
+    to: {entity_type: Repo}
+    description: The project includes this repository.
+    attributes: {}
+  CALLS:
+    from: {entity_type: Repo, kind: terragrunt}
+    to: {entity_type: Repo, kind: terraform-module}
+    description: The Terragrunt repository calls a Terraform module repository.
+    attributes: {}
+  TARGETS:
+    from: {entity_type: Repo}
+    to: {entity_type: Environment}
+    description: Intended configuration scope, not proof of a live deployment. Include evidence.
+    attributes: {}
+  IN_ENVIRONMENT:
+    from: {entity_type: [K8sContext, AzureSubscription]}
+    to: {entity_type: Environment}
+    description: Explicit many-to-many association. Include evidence; never infer from names.
+    attributes: {}
+shared_attributes:
+  description: {type: string, maxLength: 8000, description: Optional. Description of an entity or relationship.}
+  source: {type: string, maxLength: 2000, description: Optional. Evidence reference such as a file path or URL.}

@@ -1,0 +1,56 @@
+// Copied into an isolated consumer directory; imports resolve only its dependencies.
+import assert from 'node:assert/strict';
+import { readFile, access } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+import { createRequire } from 'node:module';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import plugin from 'shared-ladybug-knowledge-graph';
+import { GraphClient } from 'shared-ladybug-knowledge-graph/core';
+const require = createRequire(import.meta.url);
+assert.throws(() => require.resolve('@earendil-works/pi-coding-agent'));
+assert.equal(typeof GraphClient, 'function');
+assert.throws(() => require.resolve('@opencode/plugin'));
+assert.throws(() => require.resolve('typebox'));
+const base = 'node_modules/shared-ladybug-knowledge-graph/';
+for (const file of ['src/ontology.yaml', 'src/legacy-v5.json', 'src/web/app.js', 'src/web/index.html', 'src/web/style.css', 'LICENSE', 'CHANGELOG.md', 'docs/release.md', 'examples/ontology.extended.yaml']) await access(base + file);
+const meta = JSON.parse(await readFile(base + 'package.json', 'utf8'));
+for (const [bin, args] of [['knowledge-graph', ['--help']], ['knowledge-graph', ['schema']], ['knowledge-graph-refresh', ['--help']]]) {
+  const result = spawnSync(process.execPath, [base + meta.bin[bin], ...args], { encoding: 'utf8', timeout: 30000 });
+  assert.equal(result.status, 0, result.stderr);
+  if (args[0] === 'schema') JSON.parse(result.stdout);
+}
+let registered;
+const cleanup = await plugin.setup({ location: { directory: process.cwd() }, tool: { transform(fn) { fn({ add(value) { registered = value; } }); } } });
+const transport = new StdioClientTransport({ command: process.execPath, args: [base + meta.bin['knowledge-graph-mcp']], env: { ...process.env }, stderr: 'pipe' });
+const client = new Client({ name: 'package-smoke', version: '1' });
+try {
+  const created = await registered.execute({ action: 'upsert_entity', id: 'smoke', entity_type: 'Project', name: 'Smoke' }, { signal: new AbortController().signal });
+  assert.equal(JSON.parse(created.content[0].text).name, 'Smoke');
+  await client.connect(transport);
+  const tools = await client.listTools();
+  assert.deepEqual(tools.tools[0].inputSchema, registered.input);
+  const result = await client.callTool({ name: 'knowledge_graph', arguments: { action: 'get', id: 'smoke' } });
+  assert.equal(JSON.parse(result.content[0].text).name, 'Smoke');
+  const endpoint = JSON.parse(await readFile(process.env.PI_KNOWLEDGE_GRAPH_DB + '.service.json', 'utf8'));
+  const page = await fetch(`http://127.0.0.1:${endpoint.port}/`);
+  assert.equal(page.status, 404);
+  assert.equal((await fetch(`http://127.0.0.1:${endpoint.port}/api/graph`)).status, 404);
+} finally {
+  await client.close();
+  if (typeof cleanup === 'function') await cleanup();
+  const descriptor = process.env.PI_KNOWLEDGE_GRAPH_DB + '.service.json';
+  let endpoint;
+  try { endpoint = JSON.parse(await readFile(descriptor, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
+  if (endpoint) {
+    process.kill(endpoint.pid, 'SIGTERM');
+    let stopped = false;
+    for (let i = 0; i < 200; i++) {
+      try { await access(descriptor); } catch { stopped = true; break; }
+      await delay(25);
+    }
+    assert.ok(stopped, 'isolated owner must stop before temporary files are removed');
+  }
+}
+console.log('Production tarball smoke passed: no host SDKs, core/OpenCode exports, all bins, MCP initialize/list/call, YAML/web assets and private-by-default service');

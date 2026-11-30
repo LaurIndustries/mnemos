@@ -1,0 +1,22 @@
+{
+  "version": 5,
+  "entities": {
+    "Project": {"description": "Historical v5 compatibility baseline", "attributes": {}},
+    "Repo": {"description": "Historical v5 compatibility baseline", "attributes": {
+      "kind": {"type": "string", "enum": ["terraform-module", "terragrunt", "generic"], "required": true, "immutable": true},
+      "localPath": {"type": "string", "maxLength": 4096},
+      "gitlabUrl": {"type": "string", "maxLength": 2000}
+    }},
+    "Environment": {"description": "Historical v5 compatibility baseline", "attributes": {"stage": {"type": "string", "enum": ["production", "nonproduction"]}}},
+    "K8sContext": {"description": "Historical v5 compatibility baseline", "attributes": {}},
+    "AzureSubscription": {"description": "Historical v5 compatibility baseline", "attributes": {}}
+  },
+  "relationships": {
+    "HAS_REPO": {"description": "", "from": {"entity_type": "Project"}, "to": {"entity_type": "Repo"}, "attributes": {}},
+    "CALLS": {"description": "", "from": {"entity_type": "Repo", "kind": "terragrunt"}, "to": {"entity_type": "Repo", "kind": "terraform-module"}, "attributes": {}},
+    "TARGETS": {"description": "", "from": {"entity_type": "Repo"}, "to": {"entity_type": "Environment"}, "attributes": {}},
+    "IN_ENVIRONMENT": {"description": "", "from": {"entity_type": ["K8sContext", "AzureSubscription"]}, "to": {"entity_type": "Environment"}, "attributes": {}}
+  },
+  "shared_attributes": {"description": {"type": "string", "maxLength": 8000}, "source": {"type": "string", "maxLength": 2000}},
+  "rules": []
+}

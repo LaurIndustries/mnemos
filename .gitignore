@@ -1,0 +1,37 @@
+# Dependencies, builds, and package archives
+node_modules/
+*.tgz
+dist/
+coverage/
+test-results/
+playwright-report/
+artifacts/
+.browser-cache/
+.cache/
+.tmp/
+tmp/
+*.log
+*.tsbuildinfo
+# Local credentials and agent settings
+.env
+.env.*
+!.env.example
+.npmrc
+/.pi/
+
+# Local graph data and scan configuration
+*.lbug
+*.lbug.*
+*.service.json
+*.service-start.lock/
+*.refresh-state.json
+refresh-state.json
+refresh.config.json
+ontology.local.yaml
+ontology.local.yml
+refresh-reports/
+
+# OS/editor artifacts
+.DS_Store
+Thumbs.db
+*.swp

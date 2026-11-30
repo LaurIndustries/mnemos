@@ -1,0 +1,64 @@
+# Release 0.2.0 (unreleased)
+
+The npm package is `shared-ladybug-knowledge-graph`. Confirm package ownership,
+publication authorization, and the rights to publish the MIT-licensed source and
+bundled assets before releasing. Dependencies retain their own licenses.
+
+## Before publishing
+
+- [x] Set npm repository, homepage, and issue tracker metadata for
+  [LaurIndustries/knowledge-graph](https://github.com/LaurIndustries/knowledge-graph).
+- [ ] Verify `.github/workflows/ci.yml` passes in GitHub. It checks Node 22.19.0
+  and 24 on Linux x64.
+- [ ] Run `npm ci --include=optional`, `npm run validate:release`, and
+  `npm run test:browser` with Chromium installed. Run `npm pack` with lifecycle
+  scripts enabled and inspect the archive for credentials, user paths, database
+  files, and unexpected contents.
+- [ ] Complete host acceptance for the final tarball: invoke `knowledge_graph`
+  in real OpenCode 2 and Pi sessions, then check cancellation and cleanup.
+  Local path loading and adapter-level tests do not cover those host events.
+  After publication, verify each pinned registry install in a clean profile.
+- [ ] Review current production and development audits and record an explicit
+  decision on any advisories. Verify npm ownership and authorization before
+  creating the release or publishing.
+
+No package install hook runs browsers or tests. `prepack` runs type and docs
+checks. `npm run test:package` packs with `--ignore-scripts` to avoid lifecycle
+recursion, installs a fresh production consumer with optional natives, exercises
+exports and bins, and audits the result. It shuts down its isolated owner and
+removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
+
+## Dependency and compatibility notes
+
+- The OpenCode adapter is type-checked against `@opencode/plugin` 2.4.3. Its
+  native plugin descriptor does not need an SDK copy at runtime. Pi loads the
+  same JSON Schema as the other adapters, without a bundled TypeBox copy.
+- Latest local audit for this candidate: **0** production advisories in the
+  lockfile and fresh consumer, **21 moderate** in the full development tree
+  (0 high/critical). The remaining development paths use the OpenCode SDK and
+  its pinned tooling; review [glob](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)
+  and [minimatch](https://github.com/advisories/GHSA-g3hv-75wg-m249). Counts are
+  a snapshot, not a guarantee. No forced dependency overrides were applied.
+- The explorer is off by default. Only an owner started with
+  `PI_KNOWLEDGE_GRAPH_EXPLORER=1` serves unauthenticated pages and graph snapshots.
+  Stop an older owner before upgrading; updating a client alone cannot disable
+  an explorer that is already running. See [operations](operations.md).
+- Linux x64 is the automated release target. Other upstream native binaries are
+  listed in the [README](../README.md); their availability does not establish
+  full host compatibility. Keep optional dependencies enabled. Bun needs Node
+  on PATH (or `PI_KNOWLEDGE_GRAPH_NODE`) for the database owner.
+
+## Local release evidence
+
+- On Linux x64, Node 22.19.0 and 24.22.3 passed all 45 unit/integration tests,
+  both Chromium tests, documentation checks, and production tarball smoke.
+  A normal lifecycle pack also succeeded.
+- Pi 1.6.1 discovered the tarball-installed extension without the TypeBox warning;
+  `/kg schema` worked before and after an interactive `/reload`.
+- OpenCode 2.4.1 loaded the tarball-installed adapter from a local path. A separate
+  Bun adapter smoke wrote a graph record, rejected a pre-aborted mutation, and
+  read the record back. This does not verify model-driven tool execution in OpenCode.
+
+See [development](development.md) for test coverage and [operations](operations.md)
+for deployment and data-safety limits. Publication, Git initialization, remote
+provisioning, commits, and pushes require separate authorization.

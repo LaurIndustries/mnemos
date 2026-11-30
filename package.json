@@ -1,0 +1,89 @@
+{
+  "name": "shared-ladybug-knowledge-graph",
+  "version": "0.2.0",
+  "description": "YAML-extensible shared LadybugDB graph with Pi, OpenCode and stdio MCP adapters",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/LaurIndustries/knowledge-graph.git"
+  },
+  "homepage": "https://github.com/LaurIndustries/knowledge-graph#readme",
+  "bugs": {
+    "url": "https://github.com/LaurIndustries/knowledge-graph/issues"
+  },
+  "keywords": [
+    "pi-package",
+    "knowledge-graph",
+    "ladybugdb",
+    "mcp",
+    "opencode",
+    "ontology"
+  ],
+  "files": [
+    "src",
+    "scripts",
+    "README.md",
+    "examples",
+    "docs",
+    "LICENSE",
+    "CHANGELOG.md"
+  ],
+  "pi": {
+    "extensions": [
+      "./src/index.ts"
+    ]
+  },
+  "scripts": {
+    "test": "tsx --test test/*.test.ts",
+    "test:browser": "tsx --test browser/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "refresh": "node scripts/refresh.mjs",
+    "cli": "node scripts/cli.mjs",
+    "build": "tsc --noEmit",
+    "test:package": "node scripts/package-smoke.mjs",
+    "check:docs": "node scripts/check-docs.mjs",
+    "validate:release": "npm run typecheck && npm test && npm run check:docs && npm run test:package",
+    "prepack": "npm run typecheck && npm run check:docs"
+  },
+  "dependencies": {
+    "@ladybugdb/core": "0.22.3",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "ajv": "^8.20.0",
+    "cytoscape": "3.35.0",
+    "jiti": "^2.7.0",
+    "proper-lockfile": "^4.1.2",
+    "yaml": "^2.9.1"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*"
+  },
+  "devDependencies": {
+    "@earendil-works/pi-coding-agent": "1.6.1",
+    "@opencode/plugin": "2.4.3",
+    "@types/node": "^22.0.0",
+    "@types/proper-lockfile": "^4.1.4",
+    "playwright": "1.65.1",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.0"
+  },
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "exports": {
+    ".": "./src/opencode-bootstrap.mjs",
+    "./opencode": "./src/opencode-bootstrap.mjs",
+    "./pi": "./src/index.ts",
+    "./core": "./src/core-bootstrap.mjs"
+  },
+  "bin": {
+    "knowledge-graph": "scripts/cli.mjs",
+    "knowledge-graph-mcp": "scripts/mcp.mjs",
+    "knowledge-graph-refresh": "scripts/refresh.mjs"
+  },
+  "peerDependenciesMeta": {
+    "@earendil-works/pi-coding-agent": {
+      "optional": true
+    }
+  }
+}
