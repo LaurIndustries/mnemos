@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.1]
+
+- Renamed the Trusted Publishing workflow to `publish.yaml` and updated the
+  pinned install examples. Includes the MCP setup and version reporting changes
+  from the GitHub-only 0.3.0 release.
+
 ## [0.3.0]
 
 - Added a dedicated [MCP install guide](docs/mcp.md) with stdio setup for Pi,
