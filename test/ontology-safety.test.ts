@@ -31,7 +31,7 @@ test("replacement ontology without any default labels works and generates the Pi
     const script = `import {createJiti} from ${JSON.stringify(fileURLToPath(new URL("../node_modules/jiti/lib/jiti.mjs", import.meta.url)))};
       const {default: extension} = await createJiti(${JSON.stringify(bootstrap)}).import(${JSON.stringify(index)});
       extension({registerTool: t => { if (t.name === "knowledge_graph") console.log(JSON.stringify(t.parameters)); }, registerCommand() {}, on() {}});`;
-    const {stdout} = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script], {env: {...process.env, PI_KNOWLEDGE_GRAPH_ONTOLOGY: configPath}, timeout: 10000});
+    const {stdout} = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", script], {env: {...process.env, MNEMOS_ONTOLOGY: configPath}, timeout: 10000});
     const schema = JSON.parse(stdout); assert.deepEqual(schema.properties.entity_type.enum, ["Animal"]); assert.deepEqual(schema.properties.edge_type.enum, ["FRIEND"]);
     assert.deepEqual(schema.properties.attributes.properties.species.enum, ["cat", "dog"]);
     assert.equal(schema.properties.attributes.properties.strength.type, "number");

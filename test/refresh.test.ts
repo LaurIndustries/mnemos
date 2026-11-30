@@ -12,7 +12,7 @@ import { collectInventory, edgeKey, gitIdentity, literals, type Inventory, type 
 import { applyPlan, buildPlan, emptyManifest, type Manifest } from "../src/refresh/refresh.js";
 import { stopService } from "./service-helpers.js";
 
-process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
+process.env.MNEMOS_PORT = "0";
 const emptyInventory = (): Inventory => ({ nodes: new Map(), edges: new Map(), complete: { repos: true, contexts: true, subscriptions: true }, issues: [], protectedEdgesFrom: new Set() });
 async function fixture(fn: (graph: GraphStore, directory: string) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-refresh-"));
@@ -163,7 +163,7 @@ test("refresh refuses writes to old owners without conditional-refresh capabilit
   const server = createServer((req, res) => {
     if (req.method === "POST") writes++;
     res.setHeader("Content-Type", "application/json");
-    res.end(JSON.stringify({ version: SERVICE_VERSION, database: path, pid: process.pid, explorer: process.env.PI_KNOWLEDGE_GRAPH_EXPLORER === "1" }));
+    res.end(JSON.stringify({ version: SERVICE_VERSION, database: path, pid: process.pid, explorer: process.env.MNEMOS_EXPLORER === "1" }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const graph = new SharedGraphStore(path);

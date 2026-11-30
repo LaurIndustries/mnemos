@@ -4,6 +4,7 @@ import { lstat, mkdtemp, open, realpath, rename, rm } from "node:fs/promises";
 import { dirname, isAbsolute, join } from "node:path";
 import { Ajv } from "ajv";
 import lockfile from "proper-lockfile";
+import { mnemosEnv } from "./env.js";
 import { assertCompatible, defaultOntologyPath, legacyOntologyPath, ONTOLOGY_MAX_BYTES, parseOntology } from "./config.js";
 const sha256 = (data: Buffer) => createHash("sha256").update(data).digest("hex");
 const sameFile = (a: BigIntStats, b: BigIntStats) => a.dev === b.dev && a.ino === b.ino;
@@ -11,9 +12,9 @@ const ownedRegularFile = (entry: BigIntStats) => entry.isFile() && entry.nlink =
   (entry.mode & 0o200n) !== 0n && (process.getuid === undefined || entry.uid === BigInt(process.getuid()));
 
 async function readEditableOntology() {
-  const configured = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY;
+  const configured = mnemosEnv("ONTOLOGY");
   if (!configured || !isAbsolute(configured) || !/\.ya?ml$/i.test(configured)) {
-    throw new Error("Set PI_KNOWLEDGE_GRAPH_ONTOLOGY to an absolute path to your own existing YAML file before starting the host.");
+    throw new Error("Set MNEMOS_ONTOLOGY to an absolute path to your own existing YAML file before starting the host.");
   }
   const entry = await lstat(configured, { bigint: true });
   if (!ownedRegularFile(entry)) throw new Error("Ontology must be an owned, writable regular file, not a symlink or hard link.");

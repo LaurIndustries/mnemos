@@ -36,11 +36,11 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 2. Set the new version in `package.json` and `package-lock.json`, update the
    install examples and changelog, and push the reviewed release commit.
 3. Publish a stable GitHub Release with a tag matching the manifest, such as
-   `v0.3.1` for `0.3.1`. Drafts, prereleases, and ordinary pushes do not publish.
+   `v0.4.0` for `0.4.0`. Drafts, prereleases, and ordinary pushes do not publish.
    The workflow runs checks, packs the tagged checkout, then publishes that
    artifact from a separate OIDC-enabled job.
 4. Check the workflow conclusion and confirm the version with
-   `npm view @laurindustries/mnemos@0.3.1 version`. A GitHub Release can exist
+   `npm view @laurindustries/mnemos@0.4.0 version`. A GitHub Release can exist
    even if the npm job fails. If npm has accepted the version, do not try to
    overwrite it; use a new patch version for corrections.
 
@@ -56,14 +56,14 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
   and [minimatch](https://github.com/advisories/GHSA-g3hv-75wg-m249). Counts are
   a snapshot, not a guarantee. No forced dependency overrides were applied.
 - The explorer is off by default. Only an owner started with
-  `PI_KNOWLEDGE_GRAPH_EXPLORER=1` serves unauthenticated pages and graph snapshots.
+  `MNEMOS_EXPLORER=1` serves unauthenticated pages and graph snapshots.
   Stop an older owner before upgrading; updating a client alone cannot disable
   an explorer that is already running. See [operations](operations.md).
 - Linux x64 is the automated release target. Other upstream native binaries are
   listed in the [installation guide](getting-started.md#install-from-npm). Their
   availability does not establish full host compatibility. Keep optional
   dependencies enabled. Bun needs Node
-  on PATH (or `PI_KNOWLEDGE_GRAPH_NODE`) for the database owner.
+  on PATH (or `MNEMOS_NODE`) for the database owner.
 
 ## Local release evidence
 

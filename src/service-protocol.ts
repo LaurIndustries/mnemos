@@ -2,20 +2,21 @@ import { mkdir, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { request } from "node:http";
 import lockfile from "proper-lockfile";
+import { mnemosEnv } from "./env.js";
 
 // v5 requires an explicit opt-in before serving the unauthenticated explorer.
 export const SERVICE_VERSION = 5;
-export const explorerEnabled = () => process.env.PI_KNOWLEDGE_GRAPH_EXPLORER === "1";
+export const explorerEnabled = () => mnemosEnv("EXPLORER") === "1";
 // Keep the shared browser URL available; explicit positive values are used by idle tests.
 export const IDLE_MS = 0;
 // 7432 is reserved for pi-extensible-workflows' trajectory server.
 export const DEFAULT_SERVICE_PORT = 7450;
 
 /** Zero explicitly requests an ephemeral port (useful for isolated tests/services). */
-export function servicePort(value = process.env.PI_KNOWLEDGE_GRAPH_PORT): number {
+export function servicePort(value = mnemosEnv("PORT")): number {
   if (value === undefined) return DEFAULT_SERVICE_PORT;
   if (!/^\d+$/.test(value) || !Number.isInteger(Number(value)) || Number(value) > 65535) {
-    throw new Error("PI_KNOWLEDGE_GRAPH_PORT must be an integer from 0 to 65535 (default 7450)");
+    throw new Error("MNEMOS_PORT must be an integer from 0 to 65535 (default 7450)");
   }
   return Number(value);
 }

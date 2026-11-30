@@ -47,11 +47,12 @@ the native database binary. Linux x64 is the automated release target.
 For the terminal commands, install from npm:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.3.1
+npm install -g @laurindustries/mnemos@0.4.0
 ```
 
 Pi, OpenCode, and [MCP clients](docs/mcp.md) can launch Mnemos without a global
-npm install.
+npm install. Upgrading from 0.3.1? [Rename your settings](docs/operations.md#rename-settings-from-031)
+before starting 0.4.0. Your database stays where it is.
 
 | Using | Start here |
 | --- | --- |

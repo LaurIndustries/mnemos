@@ -13,7 +13,7 @@ need to download a browser binary.
 Install the CLI, refresh command, and stdio MCP server on your `PATH`:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.3.1
+npm install -g @laurindustries/mnemos@0.4.0
 ```
 
 For a project-local install, omit `-g` and run the CLI using
@@ -23,28 +23,31 @@ host instructions below instead of installing the command-line package globally.
 ## Try it from the terminal
 
 This example uses the built-in ontology and creates a separate database. It
-writes only fictional demo facts. Start in a fresh shell. The shell block
-exports the database path so an agent launched from this terminal can find the
-same facts.
+writes only fictional demo facts. These examples use the `MNEMOS_*` settings
+introduced in 0.4.0. If you are upgrading, [unset the old names](operations.md#rename-settings-from-031)
+before starting.
+
+Start in a fresh shell. The shell block exports the database path so an agent
+launched from this terminal can find the same facts.
 
 ```bash
 demo=$(mktemp -d)
-export PI_KNOWLEDGE_GRAPH_DB="$demo/graph.lbug"
-unset PI_KNOWLEDGE_GRAPH_ONTOLOGY
-export PI_KNOWLEDGE_GRAPH_PORT=0
-export PI_KNOWLEDGE_GRAPH_EXPLORER=0
+export MNEMOS_DB="$demo/graph.lbug"
+unset MNEMOS_ONTOLOGY
+export MNEMOS_PORT=0
+export MNEMOS_EXPLORER=0
 
 knowledge-graph schema --human
-knowledge-graph upsert-entity project:payments --entity-type Project --name Payments
-knowledge-graph upsert-entity repo:payments/api --entity-type Repo --name payments-api --kind generic
-knowledge-graph upsert-edge --from project:payments --to repo:payments/api \
+knowledge-graph --db "$demo/graph.lbug" upsert-entity project:payments --entity-type Project --name Payments
+knowledge-graph --db "$demo/graph.lbug" upsert-entity repo:payments/api --entity-type Repo --name payments-api --kind generic
+knowledge-graph --db "$demo/graph.lbug" upsert-edge --from project:payments --to repo:payments/api \
   --edge-type HAS_REPO --source 'demo: project repository list'
 ```
 
 Now start a separate CLI process to read what the previous commands saved:
 
 ```bash
-knowledge-graph neighbors project:payments --direction out --edge-type HAS_REPO
+knowledge-graph --db "$demo/graph.lbug" neighbors project:payments --direction out --edge-type HAS_REPO
 ```
 
 The response includes `repo:payments/api`, the `HAS_REPO` relationship, and its
@@ -57,7 +60,7 @@ using your normal graph.
 ## Connect Pi
 
 ```bash
-pi install npm:@laurindustries/mnemos@0.3.1
+pi install npm:@laurindustries/mnemos@0.4.0
 ```
 
 Use one active installation. `--local` puts the installation in a trusted
@@ -73,12 +76,12 @@ and database you selected without a model call. If you opt into the browser UI,
 Add Mnemos to the native `plugins` array in your OpenCode 2 configuration:
 
 ```json
-{ "plugins": ["@laurindustries/mnemos@0.3.1"] }
+{ "plugins": ["@laurindustries/mnemos@0.4.0"] }
 ```
 
 Do not also declare an auto-discovered wrapper. OpenCode 1 is not supported.
 The database owner uses Node even when OpenCode runs on Bun. Put Node on `PATH`
-or set `PI_KNOWLEDGE_GRAPH_NODE` to its absolute executable path. See
+or set `MNEMOS_NODE` to its absolute executable path. See
 [host verification notes](release.md#local-release-evidence) for what has been tested in
 real hosts.
 
@@ -87,9 +90,10 @@ real hosts.
 Follow [the MCP install guide](mcp.md) for Pi, OpenCode 2, or any client that
 accepts a local stdio server. A global npm install is optional.
 
-To join the terminal demo, set `PI_KNOWLEDGE_GRAPH_DB` in the client's server
+To join the terminal demo, set `MNEMOS_DB` in the client's server
 environment to the absolute path shown by `printf '%s\n' "$demo/graph.lbug"`.
-Set `PI_KNOWLEDGE_GRAPH_PORT` to `0` and keep the explorer off for that demo.
+Set `MNEMOS_PORT` to `0` and keep the explorer off. Use the
+[matching variable names for your installed version](operations.md#rename-settings-from-031).
 
 ## Share memory across sessions
 
@@ -121,7 +125,7 @@ To test a package archive instead, run `npm pack` in the checkout, then install
 the resulting archive in a separate project:
 
 ```bash
-npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.3.1.tgz
+npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.4.0.tgz
 ```
 
 Next: [learn how the graph works](ontology.md) or [see the tool and CLI reference](cli.md).

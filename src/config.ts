@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { parseDocument } from "yaml";
+import { mnemosEnv } from "./env.js";
 
 export interface Attribute { type: "string" | "number" | "boolean"; enum?: string[]; maxLength?: number; required?: boolean; immutable?: boolean; description?: string }
 export interface Endpoint { entity_type: string | string[]; [attribute: string]: unknown }
@@ -84,9 +85,11 @@ function parseSource(source: string) {
 export function parseOntology(source: string): Ontology {
   return deepFreeze(validateOntology(parseSource(source)));
 }
-export function loadOntology(path = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY ?? defaultOntologyPath): Ontology {
-  const source = readFileSync(resolve(path), "utf8");
-  if (resolve(path) !== legacyOntologyPath) return parseOntology(source);
+export function loadOntology(path?: string): Ontology {
+  const configured = mnemosEnv("ONTOLOGY");
+  const target = resolve(path ?? configured ?? defaultOntologyPath);
+  const source = readFileSync(target, "utf8");
+  if (target !== legacyOntologyPath) return parseOntology(source);
   // Keep the immutable historical baseline readable, without exposing its old prose field.
   const value = parseSource(source);
   delete value.rules;

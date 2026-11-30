@@ -15,8 +15,8 @@ import { startService } from "../src/service.js";
 import { stopService } from "./service-helpers.js";
 
 // Keep parallel test files and child processes isolated from the user's standard port.
-process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
-delete process.env.PI_KNOWLEDGE_GRAPH_EXPLORER;
+process.env.MNEMOS_PORT = "0";
+delete process.env.MNEMOS_EXPLORER;
 
 const project = (id: string) => ({ action: "upsert_entity", id, entity_type: "Project", name: id } as const);
 
@@ -44,18 +44,18 @@ function processClient(path: string, id: string): Promise<number> {
 }
 
 test("port defaults to 7450 and rejects malformed overrides", () => {
-  const previous = process.env.PI_KNOWLEDGE_GRAPH_PORT;
+  const previous = process.env.MNEMOS_PORT;
   try {
-    delete process.env.PI_KNOWLEDGE_GRAPH_PORT;
+    delete process.env.MNEMOS_PORT;
     assert.equal(servicePort(), 7450);
     assert.equal(DEFAULT_SERVICE_PORT, 7450);
     assert.equal(servicePort("8123"), 8123);
     assert.equal(servicePort("0"), 0);
     assert.equal(servicePort("65535"), 65535);
     for (const value of ["", "-1", "65536", "1.5", "abc", " 7450", "7e3"]) {
-      assert.throws(() => servicePort(value), /PI_KNOWLEDGE_GRAPH_PORT/);
+      assert.throws(() => servicePort(value), /MNEMOS_PORT/);
     }
-  } finally { process.env.PI_KNOWLEDGE_GRAPH_PORT = previous; }
+  } finally { process.env.MNEMOS_PORT = previous; }
 });
 
 test("fixed port binds exactly, rejects collisions and mismatches, and retains authentication", async () => {
@@ -66,9 +66,9 @@ test("fixed port binds exactly, rejects collisions and mismatches, and retains a
   const port = (blocker.address() as AddressInfo).port;
   let service: Awaited<ReturnType<typeof startService>> | undefined;
   const client = new SharedGraphStore(path);
-  const previous = process.env.PI_KNOWLEDGE_GRAPH_PORT;
+  const previous = process.env.MNEMOS_PORT;
   try {
-    await assert.rejects(startService(path, 60_000, port), /already in use.*PI_KNOWLEDGE_GRAPH_PORT/);
+    await assert.rejects(startService(path, 60_000, port), /already in use.*MNEMOS_PORT/);
     await assert.rejects(stat(descriptorPath(path)), { code: "ENOENT" });
     await new Promise<void>((resolve) => blocker.close(() => resolve()));
     service = await startService(path, 60_000, port);
@@ -76,14 +76,14 @@ test("fixed port binds exactly, rejects collisions and mismatches, and retains a
     assert.equal((await readEndpoint(path))!.port, port);
     const url = `http://127.0.0.1:${port}`;
     assert.equal((await fetch(`${url}/health`)).status, 403);
-    process.env.PI_KNOWLEDGE_GRAPH_PORT = String(port === 65535 ? port - 1 : port + 1);
+    process.env.MNEMOS_PORT = String(port === 65535 ? port - 1 : port + 1);
     await assert.rejects(client.snapshot(), /running on port.*configured/);
-    process.env.PI_KNOWLEDGE_GRAPH_PORT = String(port);
+    process.env.MNEMOS_PORT = String(port);
     await client.execute(project("fixed"));
     assert.equal((await client.snapshot()).totalNodes, 1);
     assert.equal((await serviceRequest(service.endpoint, "/health") as any).database, path);
   } finally {
-    process.env.PI_KNOWLEDGE_GRAPH_PORT = previous;
+    process.env.MNEMOS_PORT = previous;
     blocker.close();
     await client.close(); await service?.close(); await rm(dir, { recursive: true, force: true });
   }
@@ -148,7 +148,7 @@ test("schema stays lazy; symlink aliases share an owner; private API rejects una
 test("shared service serves the plain browser URL and snapshot without auth, but rejects browser writes", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-browser-root-"));
   const graph = new SharedGraphStore(join(dir, "graph.lbug"));
-  process.env.PI_KNOWLEDGE_GRAPH_EXPLORER = "1";
+  process.env.MNEMOS_EXPLORER = "1";
   try {
     await graph.execute(project("visible"));
     const endpoint = (await readEndpoint(graph.path))!;
@@ -165,7 +165,7 @@ test("shared service serves the plain browser URL and snapshot without auth, but
     assert.equal((await fetch(new URL("api/graph", url), { headers: { Origin: "https://evil.example" } })).status, 403);
     assert.equal((await fetch(new URL("api/graph", url), { method: "POST" })).status, 405);
     assert.equal((await fetch(new URL("execute", url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(project("evil")) })).status, 403);
-    delete process.env.PI_KNOWLEDGE_GRAPH_EXPLORER;
+    delete process.env.MNEMOS_EXPLORER;
     await assert.rejects(graph.snapshot(), /explorer setting differs/);
     await graph.close();
     assert.equal((await fetch(url)).status, 200); // Changing a client cannot disable an opted-in owner.
@@ -177,7 +177,7 @@ test("shared service serves the plain browser URL and snapshot without auth, but
       assert.equal((await fetch(`http://127.0.0.1:${privateOwner.port}/api/graph`)).status, 404);
     } finally { await privateClient.close(); }
   } finally {
-    delete process.env.PI_KNOWLEDGE_GRAPH_EXPLORER;
+    delete process.env.MNEMOS_EXPLORER;
     await graph.close(); await stopService(graph.path); await rm(dir, { recursive: true, force: true });
   }
 });

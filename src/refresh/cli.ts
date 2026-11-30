@@ -4,6 +4,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import lockfile from "proper-lockfile";
 import { getDataRoot as getAgentDir } from "../paths.js";
+import { mnemosEnv } from "../env.js";
 import { SharedGraphStore } from "../shared-store.js";
 import { collectInventory, command, edgeKey, type RefreshConfig } from "./inventory.js";
 import { applyPlan, buildPlan, emptyManifest, type Manifest, type Operation } from "./refresh.js";
@@ -53,7 +54,7 @@ export async function main(argv: string[]) {
   process.umask(0o077);
   const configPath = expand(values["--config"] ?? join(getAgentDir(), "knowledge-graph", "refresh.config.json"), process.cwd());
   const config = validateConfig(JSON.parse(await readFile(configPath, "utf8")), configPath);
-  const database = expand(values["--db"] ?? process.env.PI_KNOWLEDGE_GRAPH_DB ?? join(getAgentDir(), "knowledge-graph", "graph.lbug"), process.cwd());
+  const database = expand(values["--db"] ?? mnemosEnv("DB") ?? join(getAgentDir(), "knowledge-graph", "graph.lbug"), process.cwd());
   const statePath = expand(values["--state"] ?? `${database}.refresh-state.json`, process.cwd());
   const pendingPath = `${statePath}.pending.json`;
   const reports = expand(values["--report-dir"] ?? join(dirname(statePath), "refresh-reports"), process.cwd());

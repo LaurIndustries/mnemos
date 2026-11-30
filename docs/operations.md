@@ -3,6 +3,25 @@
 Choose what shares a graph, decide whether to enable the browser explorer, and
 know how to stop and back up the database before you upgrade.
 
+## Rename settings from 0.3.1
+
+Mnemos 0.4.0 uses `MNEMOS_*`. Version 0.3.1 and earlier use the names in the
+left column. When upgrading, preserve the values and
+replace the names in your shell, MCP configuration, and scheduled jobs.
+
+| 0.3.1 and earlier | 0.4.0 and later |
+| --- | --- |
+| `PI_KNOWLEDGE_GRAPH_DB` | `MNEMOS_DB` |
+| `PI_KNOWLEDGE_GRAPH_ONTOLOGY` | `MNEMOS_ONTOLOGY` |
+| `PI_KNOWLEDGE_GRAPH_PORT` | `MNEMOS_PORT` |
+| `PI_KNOWLEDGE_GRAPH_EXPLORER` | `MNEMOS_EXPLORER` |
+| `PI_KNOWLEDGE_GRAPH_NODE` | `MNEMOS_NODE` |
+
+Unset every old name before restarting clients. Mnemos 0.4.0 rejects old names
+even if empty or set alongside the replacement; it will not fall back to another
+database. `PI_CODING_AGENT_DIR` and the default database path are unchanged.
+No database files need to move.
+
 ## Shared configuration and coexistence
 
 Set these variables before starting Pi, OpenCode, MCP, or the CLI. Hosts sharing
@@ -10,11 +29,11 @@ a database must agree on the ontology, port, and explorer settings.
 
 | Setting | Default | Use it to… |
 | --- | --- | --- |
-| `PI_KNOWLEDGE_GRAPH_DB` | `~/.pi/agent/knowledge-graph/graph.lbug` | Select a database; use an absolute path across hosts. |
-| `PI_KNOWLEDGE_GRAPH_ONTOLOGY` | Packaged YAML | Select a complete [ontology](ontology.md). Relative paths use the process working directory. The edit tool requires an absolute path. |
-| `PI_KNOWLEDGE_GRAPH_PORT` | `7450` | Change the loopback port. `0` requests an ephemeral port. |
-| `PI_KNOWLEDGE_GRAPH_EXPLORER` | Off | Set to `1` to serve the unauthenticated, read-only explorer. |
-| `PI_KNOWLEDGE_GRAPH_NODE` | Host Node executable, or `node` on `PATH` under Bun | Select the Node executable that runs the database owner. |
+| `MNEMOS_DB` | `~/.pi/agent/knowledge-graph/graph.lbug` | Select a database; use an absolute path across hosts. |
+| `MNEMOS_ONTOLOGY` | Packaged YAML | Select a complete [ontology](ontology.md). Relative paths use the process working directory. The edit tool requires an absolute path. |
+| `MNEMOS_PORT` | `7450` | Change the loopback port. `0` requests an ephemeral port. |
+| `MNEMOS_EXPLORER` | Off | Set to `1` to serve the unauthenticated, read-only explorer. |
+| `MNEMOS_NODE` | Host Node executable, or `node` on `PATH` under Bun | Select the Node executable that runs the database owner. |
 | `PI_CODING_AGENT_DIR` | `~/.pi/agent` | Change the root for the default database and refresh configuration in every host, even without Pi installed. |
 
 Mnemos uses one database owner per canonical file path. Different clients of
@@ -29,8 +48,8 @@ Use the default to share memory across your working directories. Use distinct
 files when you want project isolation:
 
 ```bash
-PI_KNOWLEDGE_GRAPH_DB="$HOME/.local/share/mnemos/payments.lbug" \
-PI_KNOWLEDGE_GRAPH_PORT=8123 pi
+MNEMOS_DB="$HOME/.local/share/mnemos/payments.lbug" \
+MNEMOS_PORT=8123 pi
 ```
 
 Relative database paths resolve against the session working directory for agent
@@ -51,7 +70,7 @@ or sensitive file contents. New storage directories are requested with mode
 
 ## Graph explorer
 
-On a trusted machine, start your clients with `PI_KNOWLEDGE_GRAPH_EXPLORER=1`,
+On a trusted machine, start your clients with `MNEMOS_EXPLORER=1`,
 then open `http://127.0.0.1:7450/` with the default port. In interactive Pi,
 `/kg` opens the explorer and `/kg url` prints its actual address without launching
 a browser. Print, JSON, and RPC modes do not launch desktop applications.

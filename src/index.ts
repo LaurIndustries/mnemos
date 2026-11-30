@@ -53,7 +53,7 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
         return;
       }
       if (!explorerEnabled()) {
-        pi.sendMessage({ customType: "knowledge-graph-info", display: true, content: "Graph explorer is disabled. Set PI_KNOWLEDGE_GRAPH_EXPLORER=1 and restart the graph owner and clients. The explorer is read-only but visible to other local users." });
+        pi.sendMessage({ customType: "knowledge-graph-info", display: true, content: "Graph explorer is disabled. Set MNEMOS_EXPLORER=1 and restart the graph owner and clients. The explorer is read-only but visible to other local users." });
         return;
       }
       const url = await graph.url();

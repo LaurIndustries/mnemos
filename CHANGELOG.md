@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0]
+
+- **Breaking configuration change:** replace the five `PI_KNOWLEDGE_GRAPH_*`
+  settings with `MNEMOS_*`. Old names cause a migration error instead of
+  selecting the default graph. See the [migration table](docs/operations.md#rename-settings-from-031).
+  The default database path and `PI_CODING_AGENT_DIR` are unchanged.
+
 ## [0.3.1]
 
 - Renamed the Trusted Publishing workflow to `publish.yaml` and updated the

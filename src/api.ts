@@ -2,8 +2,7 @@ import { validToolInput } from "./tool-contract.js";
 import { SharedGraphStore } from "./shared-store.js";
 import { databasePath } from "./paths.js";
 import { ONTOLOGY } from "./ontology.js";
-import { defaultOntologyPath, fingerprint } from "./config.js";
-import { resolve } from "node:path";
+import { fingerprint } from "./config.js";
 export function boundedText(text: string) {
   const lines = text.split("\n").slice(0, 1499).join("\n");
   const clipped = Buffer.from(lines).subarray(0, 39 * 1024).toString("utf8");
@@ -15,7 +14,7 @@ export class GraphClient {
     const path = databasePath(cwd);
     if (this.store && this.store.path !== path) throw new Error("Knowledge graph path changed; reload before using another database");
     if (!this.store) {
-      const candidate = new SharedGraphStore(path, resolve(process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY ?? defaultOntologyPath));
+      const candidate = new SharedGraphStore(path);
       if (fingerprint(candidate.ontology) !== fingerprint(ONTOLOGY)) throw new Error("Ontology changed since tool registration; reload");
       this.store = candidate;
     }

@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { renderedSchema, type GraphInput } from "./ontology.js";
 import { defaultOntologyPath, fingerprint, loadOntology } from "./config.js";
+import { mnemosEnv } from "./env.js";
 import type { ConditionalResult, GraphSnapshot, GraphState } from "./store.js";
 import { canonicalDatabase, explorerEnabled, processAlive, readEndpoint, SERVICE_VERSION, servicePort, serviceRequest, startupLock, type ServiceEndpoint } from "./service-protocol.js";
 
@@ -10,8 +11,8 @@ async function launch(path: string, ontologyPath: string, expectedOntology: stri
   const child = fork(fileURLToPath(new URL("./service-bootstrap.mjs", import.meta.url)), [path, expectedOntology], {
     detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
     // Bun hosts must never load Ladybug's Node native binding in-process.
-    execPath: process.env.PI_KNOWLEDGE_GRAPH_NODE ?? ((process.versions as Record<string, string>).bun ? "node" : process.execPath),
-    env: {...process.env, PI_KNOWLEDGE_GRAPH_ONTOLOGY: ontologyPath},
+    execPath: mnemosEnv("NODE") ?? ((process.versions as Record<string, string>).bun ? "node" : process.execPath),
+    env: {...process.env, MNEMOS_ONTOLOGY: ontologyPath},
   });
   try {
     return await new Promise<ServiceEndpoint>((resolve, reject) => {
@@ -46,7 +47,7 @@ export class SharedGraphStore {
 
   readonly ontology;
   readonly ontologyPath: string;
-  constructor(path: string, ontologyPath = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY ?? defaultOntologyPath) {
+  constructor(path: string, ontologyPath = mnemosEnv("ONTOLOGY") ?? defaultOntologyPath) {
     this.path = resolve(path); this.ontologyPath = resolve(ontologyPath); this.ontology = loadOntology(this.ontologyPath);
   }
 
@@ -60,11 +61,11 @@ export class SharedGraphStore {
       const existing = await readEndpoint(path);
       if (existing && processAlive(existing.pid)) {
         if (existing.version !== SERVICE_VERSION) throw new Error("Knowledge graph service version changed; stop the old service before restarting");
-        if (port !== 0 && existing.port !== port) throw new Error(`Knowledge graph service is running on port ${existing.port}, but port ${port} is configured. Stop the old service before restarting, or set PI_KNOWLEDGE_GRAPH_PORT=${existing.port}.`);
+        if (port !== 0 && existing.port !== port) throw new Error(`Knowledge graph service is running on port ${existing.port}, but port ${port} is configured. Stop the old service before restarting, or set MNEMOS_PORT=${existing.port}.`);
         // Never replace a live but unresponsive process or bypass its database writer lock.
         const health = await serviceRequest(existing, "/health", undefined, signal, 2_000) as { capabilities?: string[]; ontology?: string; explorer?: boolean };
         if (Boolean(health.explorer) !== explorerEnabled()) {
-          throw new Error("Knowledge graph explorer setting differs from the running owner; stop it and restart all clients with matching PI_KNOWLEDGE_GRAPH_EXPLORER settings");
+          throw new Error("Knowledge graph explorer setting differs from the running owner; stop it and restart all clients with matching MNEMOS_EXPLORER settings");
         }
         if (requireRefresh && !health.capabilities?.includes("conditional-refresh")) throw new Error("Shared owner predates conditional refresh; stop the old owner and restart it before applying updates");
         if (health.ontology !== fingerprint(this.ontology)) throw new Error("Knowledge graph ontology differs from shared daemon; stop the owner and reload all clients with matching configuration");
@@ -107,7 +108,7 @@ export class SharedGraphStore {
   /** Ensure the service is running and return its plain shared browser URL. */
   async url(): Promise<string> {
     if (this.closed) throw new Error("Knowledge graph is closed");
-    if (!explorerEnabled()) throw new Error("Graph explorer is disabled. Set PI_KNOWLEDGE_GRAPH_EXPLORER=1 before starting the graph owner.");
+    if (!explorerEnabled()) throw new Error("Graph explorer is disabled. Set MNEMOS_EXPLORER=1 before starting the graph owner.");
     const controller = new AbortController();
     this.controllers.add(controller);
     try {

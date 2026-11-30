@@ -10,7 +10,7 @@ import lockfile from "proper-lockfile";
 import { SharedGraphStore } from "../src/shared-store.js";
 import { stopService } from "./service-helpers.js";
 
-process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
+process.env.MNEMOS_PORT = "0";
 const exec = promisify(execFile);
 
 test("CLI dry-run changes no facts/ownership, apply is idempotent, and stale pruning preserves manual facts", async () => {
@@ -20,7 +20,7 @@ test("CLI dry-run changes no facts/ownership, apply is idempotent, and stale pru
   const script = fileURLToPath(new URL("../scripts/refresh.mjs", import.meta.url));
   const run = async (apply = false) => {
     const result = await exec(process.execPath, [script, "--config", config, "--db", database, "--state", state, ...(apply ? ["--apply"] : [])],
-      { env: { ...process.env, KUBECONFIG: "", PI_KNOWLEDGE_GRAPH_PORT: "0" }, timeout: 30_000 });
+      { env: { ...process.env, KUBECONFIG: "", MNEMOS_PORT: "0" }, timeout: 30_000 });
     return JSON.parse(result.stdout);
   };
   try {
@@ -69,7 +69,7 @@ test("uncertain interrupted operations lose ownership without deleting their sur
     await writeFile(state, JSON.stringify({ version: 1, database, nodes: { [input.id]: { state: node, domains: ["repos"] } }, edges: {} }));
     await writeFile(`${state}.pending.json`, JSON.stringify({ input, expected: null, own: true, domains: ["repos"] }));
     const script = fileURLToPath(new URL("../scripts/refresh.mjs", import.meta.url));
-    await exec(process.execPath, [script, "--config", config, "--db", database, "--state", state, "--apply"], { env: { ...process.env, KUBECONFIG: "", PI_KNOWLEDGE_GRAPH_PORT: "0" }, timeout: 30_000 });
+    await exec(process.execPath, [script, "--config", config, "--db", database, "--state", state, "--apply"], { env: { ...process.env, KUBECONFIG: "", MNEMOS_PORT: "0" }, timeout: 30_000 });
     assert.equal((await graph.snapshot()).totalNodes, 1);
     assert.deepEqual(await graph.execute({ action: "get", id: input.id }), node);
     assert.equal(Object.keys(JSON.parse(await readFile(state, "utf8")).nodes).length, 0);

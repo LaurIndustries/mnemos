@@ -12,8 +12,8 @@ import { executeOntologyEdit, ontologyEditTool } from "../src/ontology-editor.js
 test("shared ontology editor changes only the configured YAML, without a UI", async t => {
   const dir = await mkdtemp(join(tmpdir(), "mnemos-edit-"));
   const path = join(dir, "ontology.yaml");
-  const priorEnv = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY;
-  const priorDb = process.env.PI_KNOWLEDGE_GRAPH_DB;
+  const priorEnv = process.env.MNEMOS_ONTOLOGY;
+  const priorDb = process.env.MNEMOS_DB;
   const base = await readFile(defaultOntologyPath, "utf8");
   const change = base.replace("A logical project that groups repositories.", "A project that groups repositories and services.");
   assert.notEqual(base, change);
@@ -22,8 +22,8 @@ test("shared ontology editor changes only the configured YAML, without a UI", as
   const inspect = async () => data(await executeOntologyEdit({ action: "inspect" })) as { path: string; base_sha256: string; yaml: string };
   const apply = (digest: string, yaml = change, signal?: AbortSignal) => executeOntologyEdit({ action: "apply", base_sha256: digest, yaml }, signal);
   try {
-    process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = path;
-    process.env.PI_KNOWLEDGE_GRAPH_DB = join(dir, "never-open.lbug");
+    process.env.MNEMOS_ONTOLOGY = path;
+    process.env.MNEMOS_DB = join(dir, "never-open.lbug");
     await writeFile(path, base, { mode: 0o640 });
 
     await t.test("Pi registers the shared schema and prompt and does not require a UI or arming", async () => {
@@ -41,17 +41,17 @@ test("shared ontology editor changes only the configured YAML, without a UI", as
     });
 
     await t.test("requires a user-owned config, not the default, a symlink, or a hard link", async () => {
-      delete process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY;
+      delete process.env.MNEMOS_ONTOLOGY;
       await assert.rejects(inspect(), /absolute path/);
-      process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = defaultOntologyPath;
+      process.env.MNEMOS_ONTOLOGY = defaultOntologyPath;
       await assert.rejects(inspect(), /read-only/);
       const linked = join(dir, "linked.yaml");
       await symlink(path, linked);
-      process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = linked;
+      process.env.MNEMOS_ONTOLOGY = linked;
       await assert.rejects(inspect(), /not a symlink or hard link/);
       await rm(linked);
       await link(path, linked);
-      process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = path;
+      process.env.MNEMOS_ONTOLOGY = path;
       await assert.rejects(inspect(), /not a symlink or hard link/);
       await rm(linked);
     });
@@ -85,10 +85,10 @@ test("shared ontology editor changes only the configured YAML, without a UI", as
       assert.deepEqual(await readdir(dir), ["ontology.yaml"]);
     });
   } finally {
-    if (priorEnv === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY;
-    else process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = priorEnv;
-    if (priorDb === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_DB;
-    else process.env.PI_KNOWLEDGE_GRAPH_DB = priorDb;
+    if (priorEnv === undefined) delete process.env.MNEMOS_ONTOLOGY;
+    else process.env.MNEMOS_ONTOLOGY = priorEnv;
+    if (priorDb === undefined) delete process.env.MNEMOS_DB;
+    else process.env.MNEMOS_DB = priorDb;
     await rm(dir, { recursive: true, force: true });
   }
 });

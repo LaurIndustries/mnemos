@@ -13,12 +13,14 @@ Raw: knowledge-graph [COMMAND|request] --input JSON (use - for stdin)
 Raw input cannot be combined with field flags or positional IDs.
 Output: JSON on stdout, no text cap. Errors: JSON on stderr.
         schema --human prints formatSchema text; --json is accepted explicitly.
-Config: --db FILE overrides PI_KNOWLEDGE_GRAPH_DB; relative paths use cwd.
+Config: --db FILE overrides MNEMOS_DB; relative paths use cwd.
         Default: $PI_CODING_AGENT_DIR/knowledge-graph/graph.lbug
         (PI_CODING_AGENT_DIR defaults to ~/.pi/agent).
-        --ontology FILE overrides PI_KNOWLEDGE_GRAPH_ONTOLOGY
+        --ontology FILE overrides MNEMOS_ONTOLOGY
         (default: packaged src/ontology.yaml).
-        PI_KNOWLEDGE_GRAPH_PORT and PI_KNOWLEDGE_GRAPH_NODE retain shared service semantics.
+        MNEMOS_PORT selects the loopback port (default 7450; 0 is ephemeral).
+        MNEMOS_EXPLORER=1 opts in to the read-only explorer.
+        MNEMOS_NODE overrides the Node executable for the shared service.
 --help / -h works without loading ontology or starting a service.
 Exit: 0 success, 2 usage/input error, 1 configuration/store error,
       130 SIGINT, 143 SIGTERM. Mutations are never automatically retried.
@@ -85,8 +87,8 @@ export async function main(argv: string[]) {
       input = result;
     }
     if (human && (input as any)?.action !== "schema") throw new UsageError("--human is only supported for schema");
-    if (options.db !== undefined) { if (!options.db) throw new UsageError("--db cannot be empty"); process.env.PI_KNOWLEDGE_GRAPH_DB = options.db; }
-    if (options.ontology !== undefined) { if (!options.ontology) throw new UsageError("--ontology cannot be empty"); process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = options.ontology; }
+    if (options.db !== undefined) { if (!options.db) throw new UsageError("--db cannot be empty"); process.env.MNEMOS_DB = options.db; }
+    if (options.ontology !== undefined) { if (!options.ontology) throw new UsageError("--ontology cannot be empty"); process.env.MNEMOS_ONTOLOGY = options.ontology; }
     controller.signal.throwIfAborted();
     const { GraphClient } = await import("./api.js");
     const { validToolInput } = await import("./tool-contract.js");

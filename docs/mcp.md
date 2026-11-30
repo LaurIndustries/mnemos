@@ -10,7 +10,7 @@ keep optional npm dependencies enabled for the native database binary.
 these arguments separately:
 
 ```text
---yes --package=@laurindustries/mnemos@0.3.1 knowledge-graph-mcp
+--yes --package=@laurindustries/mnemos@0.4.0 knowledge-graph-mcp
 ```
 
 If npm returns `404`, use the source setup instead. If you already installed
@@ -34,7 +34,7 @@ install, that script lives at
 Add Mnemos from a shell, then check the connection:
 
 ```bash
-pi mcp add mnemos -- npx --yes --package=@laurindustries/mnemos@0.3.1 knowledge-graph-mcp
+pi mcp add mnemos -- npx --yes --package=@laurindustries/mnemos@0.4.0 knowledge-graph-mcp
 pi mcp list
 ```
 
@@ -54,7 +54,7 @@ servers go under **`mcp.servers`**, and `command` is an array:
     "servers": {
       "mnemos": {
         "type": "local",
-        "command": ["npx", "--yes", "--package=@laurindustries/mnemos@0.3.1", "knowledge-graph-mcp"]
+        "command": ["npx", "--yes", "--package=@laurindustries/mnemos@0.4.0", "knowledge-graph-mcp"]
       }
     }
   }
@@ -74,7 +74,7 @@ Merge this entry into the client's MCP configuration:
   "mcpServers": {
     "mnemos": {
       "command": "npx",
-      "args": ["--yes", "--package=@laurindustries/mnemos@0.3.1", "knowledge-graph-mcp"]
+      "args": ["--yes", "--package=@laurindustries/mnemos@0.4.0", "knowledge-graph-mcp"]
     }
   }
 }
@@ -89,8 +89,10 @@ without relying on `npx`. Restart the client after editing its configuration.
 ## Pick a database and verify the connection
 
 With no override, Mnemos uses `~/.pi/agent/knowledge-graph/graph.lbug`. To join
-an existing graph or isolate a project, set `PI_KNOWLEDGE_GRAPH_DB` to the full
-path of the intended database. Pass variables in `env` for `mcpServers`, or
+an existing graph or isolate a project, set `MNEMOS_DB` to the full
+path of the intended database. If you are upgrading from 0.3.1, [rename your
+existing settings](operations.md#rename-settings-from-031) before restarting.
+Pass variables in `env` for `mcpServers`, or
 `environment` for OpenCode 2. Sharing a graph also requires the same ontology,
 port, and explorer settings. See [shared configuration](operations.md#shared-configuration-and-coexistence).
 

@@ -14,19 +14,19 @@ import { stopService } from "./service-helpers.js";
 test("native OpenCode registration and real MCP stdio coexist on one isolated database", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kg-adapters-"));
   const db = join(dir, "graph.lbug");
-  const oldDB = process.env.PI_KNOWLEDGE_GRAPH_DB;
-  const oldPort = process.env.PI_KNOWLEDGE_GRAPH_PORT;
-  const oldOntology = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY;
+  const oldDB = process.env.MNEMOS_DB;
+  const oldPort = process.env.MNEMOS_PORT;
+  const oldOntology = process.env.MNEMOS_ONTOLOGY;
   const ontology = join(dir, "ontology.yaml");
   await copyFile(defaultOntologyPath, ontology);
-  process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = ontology;
-  process.env.PI_KNOWLEDGE_GRAPH_DB = db; process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
+  process.env.MNEMOS_ONTOLOGY = ontology;
+  process.env.MNEMOS_DB = db; process.env.MNEMOS_PORT = "0";
   const selected = process.env.KG_TEST_PACKAGE ? (await import(process.env.KG_TEST_PACKAGE + "/src/opencode-bootstrap.mjs")).default : plugin;
   const tools = new Map<string, any>();
   const cleanup = await selected.setup({ location: { directory: dir }, tool: { transform(fn: any) { fn({ add(value: any) { tools.set(value.name, value); } }); } } } as any);
   const registered = tools.get("knowledge_graph");
   const editor = tools.get(ontologyEditTool.name);
-  const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(process.env.KG_TEST_PACKAGE ?? ".", "scripts/mcp.mjs")], env: { ...process.env as Record<string,string>, PI_KNOWLEDGE_GRAPH_DB: db, PI_KNOWLEDGE_GRAPH_PORT: "0" }, stderr: "pipe" });
+  const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(process.env.KG_TEST_PACKAGE ?? ".", "scripts/mcp.mjs")], env: { ...process.env as Record<string,string>, MNEMOS_DB: db, MNEMOS_PORT: "0" }, stderr: "pipe" });
   const client = new Client({ name: "integration-test", version: "1" });
   try {
     assert.equal(plugin.id, "mnemos");
@@ -58,9 +58,9 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
   } finally {
     await client.close(); if (typeof cleanup === "function") await cleanup();
     await stopService(db);
-    if (oldDB === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_DB; else process.env.PI_KNOWLEDGE_GRAPH_DB = oldDB;
-    if (oldPort === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_PORT; else process.env.PI_KNOWLEDGE_GRAPH_PORT = oldPort;
-    if (oldOntology === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY; else process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = oldOntology;
+    if (oldDB === undefined) delete process.env.MNEMOS_DB; else process.env.MNEMOS_DB = oldDB;
+    if (oldPort === undefined) delete process.env.MNEMOS_PORT; else process.env.MNEMOS_PORT = oldPort;
+    if (oldOntology === undefined) delete process.env.MNEMOS_ONTOLOGY; else process.env.MNEMOS_ONTOLOGY = oldOntology;
     await rm(dir, { recursive: true, force: true });
   }
 });

@@ -141,7 +141,7 @@ export class GraphStore {
         }
       }
       if (tables.some((table) => !allowedTables.includes(String(table.name)))) {
-        throw new Error("Incompatible knowledge graph schema. Keep the existing database as a backup and select a fresh path with PI_KNOWLEDGE_GRAPH_DB; only additive migration of the repo-level schema is supported.");
+        throw new Error("Incompatible knowledge graph schema. Keep the existing database as a backup and select a fresh path with MNEMOS_DB; only additive migration of the repo-level schema is supported.");
       }
       await this.rows("BEGIN TRANSACTION");
       try {

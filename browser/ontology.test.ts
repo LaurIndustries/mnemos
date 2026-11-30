@@ -8,8 +8,8 @@ import { stringify } from "yaml";
 import { ONTOLOGY } from "../src/ontology.js";
 import { SharedGraphStore } from "../src/shared-store.js";
 import { stopService } from "../test/service-helpers.js";
-process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
-process.env.PI_KNOWLEDGE_GRAPH_EXPLORER = "1";
+process.env.MNEMOS_PORT = "0";
+process.env.MNEMOS_EXPLORER = "1";
 test("browser renders and searches custom ontology attributes and directed constraints", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kg-custom-browser-")); const config = structuredClone(ONTOLOGY);
   config.entities.Service = {description: "An application", attributes: {role: {type: "string", enum: ["api", "worker"], required: true, immutable: true}, owner: {type: "string"}}};

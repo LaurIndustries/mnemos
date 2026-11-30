@@ -41,14 +41,14 @@ try {
   assert.equal(rejected.isError, true); // The packaged ontology is never editable.
   const result = await client.callTool({ name: 'knowledge_graph', arguments: { action: 'get', id: 'smoke' } });
   assert.equal(JSON.parse(result.content[0].text).name, 'Smoke');
-  const endpoint = JSON.parse(await readFile(process.env.PI_KNOWLEDGE_GRAPH_DB + '.service.json', 'utf8'));
+  const endpoint = JSON.parse(await readFile(process.env.MNEMOS_DB + '.service.json', 'utf8'));
   const page = await fetch(`http://127.0.0.1:${endpoint.port}/`);
   assert.equal(page.status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${endpoint.port}/api/graph`)).status, 404);
 } finally {
   await client.close();
   if (typeof cleanup === 'function') await cleanup();
-  const descriptor = process.env.PI_KNOWLEDGE_GRAPH_DB + '.service.json';
+  const descriptor = process.env.MNEMOS_DB + '.service.json';
   let endpoint;
   try { endpoint = JSON.parse(await readFile(descriptor, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
   if (endpoint) {

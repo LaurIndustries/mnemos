@@ -11,7 +11,7 @@ import { stopService } from "./service-helpers.js";
 const script = fileURLToPath(new URL("../scripts/cli.mjs", import.meta.url));
 function run(args: string[], stdin = "", env: NodeJS.ProcessEnv = {}) {
   return new Promise<{ code: number | null; stdout: string; stderr: string }>((resolve, reject) => {
-    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, PI_KNOWLEDGE_GRAPH_PORT: "0", ...env }, stdio: "pipe" });
+    const child = spawn(process.execPath, [script, ...args], { env: { ...process.env, MNEMOS_PORT: "0", ...env }, stdio: "pipe" });
     let stdout = "", stderr = "";
     child.stdout.on("data", x => stdout += x); child.stderr.on("data", x => stderr += x);
     child.on("error", reject); child.on("close", code => resolve({ code, stdout, stderr })); child.stdin.end(stdin);
@@ -23,7 +23,7 @@ test("spawned CLI lazy help/schema, input errors, CRUD, raw stdin and complete J
   const call = (args: string[], stdin = "") => run(["--db", db, ...args], stdin);
   const ok = async (args: string[], stdin = "") => { const r = await call(args, stdin); assert.equal(r.code, 0, r.stderr); assert.equal(r.stderr, ""); return JSON.parse(r.stdout); };
   try {
-    const h = await run(["--help"], "", { PI_KNOWLEDGE_GRAPH_ONTOLOGY: "/does-not-exist", PI_KNOWLEDGE_GRAPH_DB: db, PI_KNOWLEDGE_GRAPH_PORT: "invalid" });
+    const h = await run(["--help"], "", { MNEMOS_ONTOLOGY: "/does-not-exist", MNEMOS_DB: db, MNEMOS_PORT: "invalid" });
     assert.equal(h.code, 0); assert.match(h.stdout, /Usage:/);
     assert.ok((await ok(["schema"])).entities.Repo);
     await assert.rejects(stat(join(dir, "absent")), { code: "ENOENT" });
@@ -57,7 +57,7 @@ test("spawned CLI ontology override wins before imports; custom scalar attribute
   config.entities.Service = { description: "Service", attributes: { replicas: { type: "number" }, enabled: { type: "boolean" } } };
   config.relationships.SERVES = { description: "Serves", from: { entity_type: "Service" }, to: { entity_type: "Environment" }, attributes: { weight: { type: "number" } } };
   await writeFile(ontology, stringify(config));
-  const call = async (args: string[]) => { const r = await run(["--db", db, "--ontology", ontology, ...args], "", { PI_KNOWLEDGE_GRAPH_ONTOLOGY: "/invalid" }); assert.equal(r.code, 0, r.stderr); return JSON.parse(r.stdout); };
+  const call = async (args: string[]) => { const r = await run(["--db", db, "--ontology", ontology, ...args], "", { MNEMOS_ONTOLOGY: "/invalid" }); assert.equal(r.code, 0, r.stderr); return JSON.parse(r.stdout); };
   try {
     assert.ok((await call(["schema"])).entities.Service); await assert.rejects(stat(db), { code: "ENOENT" });
     const human = await run(["schema", "--human", "--ontology", ontology, "--db", db]); assert.equal(human.code, 0); assert.match(human.stdout, /Service --SERVES--> Environment/);

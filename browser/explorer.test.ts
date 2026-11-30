@@ -7,8 +7,8 @@ import { chromium } from "playwright";
 import { SharedGraphStore } from "../src/shared-store.js";
 import { stopService } from "../test/service-helpers.js";
 
-process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
-process.env.PI_KNOWLEDGE_GRAPH_EXPLORER = "1";
+process.env.MNEMOS_PORT = "0";
+process.env.MNEMOS_EXPLORER = "1";
 
 test("browser can search, filter, inspect, traverse, focus, refresh, and resize the graph", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-browser-"));

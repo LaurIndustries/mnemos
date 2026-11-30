@@ -80,7 +80,7 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
     await graph.execute({ action: "search", limit: 1 });
     await new Promise<void>((resolve, reject) => {
       const onError = (error: NodeJS.ErrnoException) => reject(error.code === "EADDRINUSE"
-        ? new Error(`Knowledge graph HTTP port ${port} is already in use. Set PI_KNOWLEDGE_GRAPH_PORT to a different port for this database; no random-port fallback is performed.`)
+        ? new Error(`Knowledge graph HTTP port ${port} is already in use. Set MNEMOS_PORT to a different port for this database; no random-port fallback is performed.`)
         : error);
       server.once("error", onError);
       server.listen(port, "127.0.0.1", () => { server.removeListener("error", onError); resolve(); });

@@ -9,13 +9,13 @@ import { stopService } from "./service-helpers.js";
 import { descriptorPath } from "../src/service-protocol.js";
 
 // Test databases must not contend with the user's standard HTTP port.
-process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
-delete process.env.PI_KNOWLEDGE_GRAPH_EXPLORER;
+process.env.MNEMOS_PORT = "0";
+delete process.env.MNEMOS_EXPLORER;
 
 test("Pi entry point registers the tool, reports data, and cleans up on shutdown", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-extension-"));
-  const previous = process.env.PI_KNOWLEDGE_GRAPH_DB;
-  process.env.PI_KNOWLEDGE_GRAPH_DB = join(dir, "graph.lbug");
+  const previous = process.env.MNEMOS_DB;
+  process.env.MNEMOS_DB = join(dir, "graph.lbug");
   let tool: any;
   let shutdown: any;
   let startup: any;
@@ -55,7 +55,7 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     await command.handler("url", ctx);
     assert.match(messages.at(-1).content, /explorer is disabled/i);
     await assert.rejects(stat(descriptorPath(join(dir, "graph.lbug"))), { code: "ENOENT" });
-    process.env.PI_KNOWLEDGE_GRAPH_EXPLORER = "1";
+    process.env.MNEMOS_EXPLORER = "1";
     await startup({}, ctx);
     const call = (input: unknown) => tool.execute("test", input, undefined, undefined, ctx);
     const schema = JSON.parse((await call({ action: "schema" })).content[0].text);
@@ -88,11 +88,11 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     await shutdown();
     assert.equal(JSON.parse((await call({ action: "get", id: "p" })).content[0].text).name, "Project");
   } finally {
-    delete process.env.PI_KNOWLEDGE_GRAPH_EXPLORER;
+    delete process.env.MNEMOS_EXPLORER;
     await shutdown?.();
     await stopService(join(dir, "graph.lbug"));
-    if (previous === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_DB;
-    else process.env.PI_KNOWLEDGE_GRAPH_DB = previous;
+    if (previous === undefined) delete process.env.MNEMOS_DB;
+    else process.env.MNEMOS_DB = previous;
     await rm(dir, { recursive: true, force: true });
   }
 });
@@ -100,9 +100,9 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
 
 test("default graph is user-wide across working directories and shutdown affects only its client", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-default-"));
-  const previousDB = process.env.PI_KNOWLEDGE_GRAPH_DB;
+  const previousDB = process.env.MNEMOS_DB;
   const previousAgent = process.env.PI_CODING_AGENT_DIR;
-  delete process.env.PI_KNOWLEDGE_GRAPH_DB;
+  delete process.env.MNEMOS_DB;
   process.env.PI_CODING_AGENT_DIR = dir;
   const path = join(dir, "knowledge-graph", "graph.lbug");
   const session = (cwd: string) => {
@@ -124,7 +124,7 @@ test("default graph is user-wide across working directories and shutdown affects
     assert.equal(JSON.parse((await a.call({ action: "get", id: "shared" })).content[0].text).name, "Shared");
   } finally {
     await a.close(); await b.close(); await stopService(path);
-    if (previousDB === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_DB; else process.env.PI_KNOWLEDGE_GRAPH_DB = previousDB;
+    if (previousDB === undefined) delete process.env.MNEMOS_DB; else process.env.MNEMOS_DB = previousDB;
     if (previousAgent === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previousAgent;
     await rm(dir, { recursive: true, force: true });
   }

@@ -9,7 +9,7 @@ import { loadOntology, validateOntology, assertCompatible } from "../src/config.
 import { GraphStore } from "../src/store.js";
 import { SharedGraphStore } from "../src/shared-store.js";
 import { stopService } from "./service-helpers.js";
-process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
+process.env.MNEMOS_PORT = "0";
 const custom = () => {
   const config = structuredClone(ONTOLOGY);
   config.entities.Service = {description: "A service", attributes: {tier: {type: "string", enum: ["api", "worker"], required: true, immutable: true}, owner: {type: "string"}, replicas: {type: "number"}, enabled: {type: "boolean"}}};
