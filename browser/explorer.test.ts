@@ -145,7 +145,9 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
-    await stopService(store.path);
+    // Simulate a lost connection without waiting for Chromium's speculative
+    // sockets to close. The owner is shut down after the browser in finally.
+    await page.route("**/api/graph", route => route.abort("connectionrefused"), { times: 1 });
     await page.locator("#refresh").click();
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("Cannot refresh"));
     await page.locator("#search").fill("production");
