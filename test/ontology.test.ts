@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stringify } from "yaml";
@@ -61,6 +61,26 @@ test("custom YAML types, scalar attributes, enums, filters, edges, CAS and persi
     assert.ok(JSON.parse(await readFile(`${path}.ontology.json`, "utf8")).entities.Service.attributes.notes);
   } finally { await graph.close(); await stopService(path); await rm(dir, {recursive: true, force: true}); }
 });
+test("a stale client cannot start an owner or open storage with changed YAML", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-stale-ontology-"));
+  const path = join(dir, "graph.lbug"), cfg = join(dir, "ontology.yaml");
+  await writeFile(cfg, stringify(custom()));
+  const client = new SharedGraphStore(path, cfg);
+  try {
+    const next = custom();
+    next.entities.Service.attributes.notes = { type: "string" };
+    await writeFile(cfg, stringify(next));
+    await assert.rejects(client.snapshot(), /ontology changed since the client loaded it/);
+    for (const file of [path, path + ".service.json", path + ".ontology.json"]) {
+      await assert.rejects(stat(file), { code: "ENOENT" });
+    }
+  } finally {
+    await client.close();
+    await stopService(path);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("ontology omits prose rules and adopts older manifests without changing facts", async () => {
   assert.equal("rules" in ONTOLOGY, false);
   assert.equal("rules" in renderedSchema(ONTOLOGY), false);

@@ -1,63 +1,130 @@
-# Operations reference
+# Run Mnemos locally
+
+Choose what shares a graph, decide whether to enable the browser explorer, and
+know how to stop and back up the database before you upgrade.
 
 ## Shared configuration and coexistence
 
-All hosts default to `~/.pi/agent/knowledge-graph/graph.lbug`, deliberately preserving existing Pi data rather than silently creating a new graph. This default is independent of whether Pi is installed and independent of project cwd. `PI_CODING_AGENT_DIR` overrides the compatibility root **in every host**; use the same environment everywhere. `PI_KNOWLEDGE_GRAPH_DB` overrides the database (relative paths resolve against tool/session cwd; MCP uses its process cwd). `PI_KNOWLEDGE_GRAPH_ONTOLOGY` selects a complete validated YAML file, relative to process cwd. `PI_KNOWLEDGE_GRAPH_PORT` retains the existing loopback browser/daemon port behavior; `0` selects an ephemeral port. `PI_KNOWLEDGE_GRAPH_NODE` controls the Node daemon executable. `PI_KNOWLEDGE_GRAPH_EXPLORER=1` opts in to the otherwise disabled browser UI.
+Set these variables before starting Pi, OpenCode, MCP, or the CLI. Hosts sharing
+a database must agree on the ontology, port, and explorer settings.
 
-The same canonical path uses one owner, writer queue, startup lock and authenticated private API. All clients must use matching ontology fingerprints, port, and explorer settings. A live mismatched owner is refused, never automatically killed/replaced. Upgrades requiring a new owner need a separately authorized coordinated shutdown. Closing one adapter leaves other clients and the read-only browser working. Host-adapter text results are capped at 40 KiB/1500 lines and marked when clipped; narrow queries for complete results. CLI JSON output is uncapped.
+| Setting | Default | Use it to… |
+| --- | --- | --- |
+| `PI_KNOWLEDGE_GRAPH_DB` | `~/.pi/agent/knowledge-graph/graph.lbug` | Select a database; use an absolute path across hosts. |
+| `PI_KNOWLEDGE_GRAPH_ONTOLOGY` | Packaged YAML | Select a complete [ontology](ontology.md). Relative paths use the process working directory. The edit tool requires an absolute path. |
+| `PI_KNOWLEDGE_GRAPH_PORT` | `7450` | Change the loopback port. `0` requests an ephemeral port. |
+| `PI_KNOWLEDGE_GRAPH_EXPLORER` | Off | Set to `1` to serve the unauthenticated, read-only explorer. |
+| `PI_KNOWLEDGE_GRAPH_NODE` | Host Node executable, or `node` on `PATH` under Bun | Select the Node executable that runs the database owner. |
+| `PI_CODING_AGENT_DIR` | `~/.pi/agent` | Change the root for the default database and refresh configuration in every host, even without Pi installed. |
 
-For an additive YAML extension, start with `../examples/ontology.extended.yaml` and set `PI_KNOWLEDGE_GRAPH_ONTOLOGY` consistently for all hosts before starting an isolated database. Whole-file validation, immutable attributes, directed endpoint constraints, scalar attributes, enums, filters and compatibility migrations are preserved. Active `rules` is rejected; only historical baseline/manifest compatibility accepts and discards old prose. See the detailed ontology/refresh reference below.
-
-## Graph explorer
-
-The explorer is disabled by default. To enable it, set `PI_KNOWLEDGE_GRAPH_EXPLORER=1` in all clients before the owner starts, for example `PI_KNOWLEDGE_GRAPH_EXPLORER=1 pi` on a trusted single-user machine. Then open **`http://127.0.0.1:7450/`** or run **`/kg`** in interactive Pi. No login or token URL is needed for browsing. It provides:
-
-- A pan/zoom graph with arrowheads and relationship labels.
-- Search across all string attributes, including names, IDs, descriptions, checkout paths, and GitLab URLs.
-- Entity type, repo kind, environment stage, and relationship filters.
-- An optional one-hop context around search results and a neighborhood-focus action.
-- Clickable nodes, incoming/outgoing navigation, and relationship evidence inspection.
-- An entity list and buttons for keyboard navigation, plus a responsive narrow-screen layout.
-- Manual refresh, fit/re-layout controls, and an in-browser schema view.
-
-`/kg schema` prints the human-readable schema in Pi. `/kg url` starts/reuses the explorer and prints its URL **without** launching a browser; it is also useful when browser launching fails. Print/JSON/RPC modes never launch desktop applications. On remote hosts the loopback URL is local to that host; use an explicitly configured SSH port forward if needed, rather than exposing the server publicly.
-
-If enabled, the explorer is served by the shared service on **127.0.0.1:7450**. Pi starts the service automatically only when opted in. Changing the flag on a client does not change a running owner: coordinate a shutdown and restart to change its setting. Upgrading from a pre-opt-in owner also requires a coordinated restart; the old explorer remains exposed until that owner stops. Read-only pages and `/api/graph` do not require authentication, so anyone with access to this host can read the graph. Host/Origin checks and a restrictive content security policy protect against browser cross-origin access. The browser UI has no mutation endpoints; the separate tool API's writes still require a bearer token, and no raw-query endpoint is exposed. Browser assets, including Cytoscape, are served from installed package dependencies—no CDN or external fonts. GitLab links are opened only when clicked. The explorer reads through the same shared service and queued database connection as model tools, so it does not contend for a second writer lock. It cannot edit graph data, though opening a database still performs the supported schema initialization/upgrade.
-
-Snapshots include at most **1,000 entities and 4,000 relationships** between those entities, sorted deterministically. Counts and truncation warnings remain visible. Filters operate on that loaded snapshot, not the entire database beyond the cap. No live telemetry, background polling, or inferred edges are added. The shared server stays running through Pi shutdown, reload, session replacement, and idle periods, so the same browser URL remains usable. Stop the shared owner explicitly when needed; a later data operation (or Pi startup when opted in) restarts it.
+Mnemos uses one database owner per canonical file path. Different clients of
+that file share one writer queue; symlink aliases do not create a second owner.
+If a running owner has different settings, clients report the mismatch instead
+of replacing it. Reload clients to pick up environment changes; reload alone
+does not stop or reconfigure the owner.
 
 ## Storage
 
-By default, the database lives at **`~/.pi/agent/knowledge-graph/graph.lbug`**, shared across working directories and concurrent sessions. The host-independent path resolver uses `PI_CODING_AGENT_DIR` when set, otherwise `~/.pi/agent`; no Pi installation is required. Branded installations should set that override explicitly in every host. By default the first data operation initializes the database. With the explorer enabled, Pi session startup can initialize it earlier. Loading the extension factory or inspecting the schema does not initialize storage.
-
-**Existing databases are not moved or merged.** Previous versions used `<session cwd>/.pi/knowledge-graph/graph.lbug`. Those databases remain untouched; select an existing database with `PI_KNOWLEDGE_GRAPH_DB` if you want to continue using it. Otherwise the new user-wide default starts empty. Use project-scoped IDs in the shared graph to avoid collisions.
-
-Override the location **before starting Pi**:
+Use the default to share memory across your working directories. Use distinct
+files when you want project isolation:
 
 ```bash
-PI_KNOWLEDGE_GRAPH_DB="$HOME/.local/share/pi-kg/graph.lbug" pi
-```
-
-Relative overrides resolve against the session working directory. All sessions selecting the same canonical path share its service; different database overrides need distinct HTTP ports to run independent services simultaneously. Symlink aliases resolve to the same service identity. Do not change the environment override mid-session; reload first. For a project-scoped graph, explicitly set `PI_KNOWLEDGE_GRAPH_DB=.pi/knowledge-graph/graph.lbug` and exclude `.pi/knowledge-graph/` from Git. The database is external, durable memory: `/tree`, `/fork`, and session switching do **not** undo graph changes.
-
-### HTTP port
-
-The shared browser UI and tool API use **`http://127.0.0.1:7450`** by default. Choose another port before starting Pi:
-
-```bash
+PI_KNOWLEDGE_GRAPH_DB="$HOME/.local/share/mnemos/payments.lbug" \
 PI_KNOWLEDGE_GRAPH_PORT=8123 pi
 ```
 
-`PI_KNOWLEDGE_GRAPH_PORT` accepts integers from 0 to 65535; `0` explicitly requests an ephemeral port for tests or isolated services. A fixed port already in use produces a clear startup error—there is no silent fallback. If a service for the same database is already running on a different port, clients report the mismatch rather than ignoring configuration. To move or upgrade an existing service (for example, on a protocol upgrade), send SIGTERM to its descriptor PID and wait for it to stop, then start/reload sessions with the matching configuration. The root URL serves the unauthenticated read-only browser UI only when opted in. The tool API requires authentication regardless.
+Relative database paths resolve against the session working directory for agent
+tools and the process directory for MCP or CLI. Independent owners need distinct
+ports, or port `0`. Use `1`–`65535` for a fixed port. A collision is an error,
+not a silent fallback. Use project-scoped IDs in shared graphs, and
+exclude databases and their companion files from Git.
 
-### Shared service lifecycle and safety
+Mnemos does not move or merge existing databases. Older Pi installations may
+have a graph at `<session cwd>/.pi/knowledge-graph/graph.lbug`; select that exact
+file if you want to use it. Inspect the schema before opening an old graph and
+read the [migration notes](ontology.md#compatibility-and-migration).
 
-- Tool requests that need storage start or connect to a detached Node.js process. With the explorer enabled, Pi session startup and `/kg` can also start it. An atomic startup lock with heartbeat/stale recovery prevents simultaneous sessions from launching competing owners. No setup or service manager is required.
-- The service holds one LadybugDB writer connection and serializes all tools and explorer snapshots. Closing/reloading/replacing a Pi session closes only its client, **not** the shared owner or browser UI. There is **no production idle timeout**: the owner stays running until explicitly stopped. No session heartbeats or background indexing are used.
-- Discovery metadata lives beside the database at `graph.lbug.service.json`, with mode `0600`, recording PID, loopback port, protocol version, and a random bearer token. Startup lock directories are transient. Treat the descriptor as a credential and do not share it.
-- The API binds only to `127.0.0.1` on port **7450** by default (configurable with `PI_KNOWLEDGE_GRAPH_PORT`). Read-only browser requests require the exact Host and accept only same-origin Origin headers. Tool API requests require the token and exact Host and reject browser Origin headers. It exposes only the existing fixed graph actions, bounded snapshots, and health—not raw Cypher, arbitrary database paths, or a shutdown endpoint. Requests are capped at 128 KiB and the active queue at 128 requests. The read-only explorer shares this port and retains its browser protections.
-- A dead owner's stale descriptor is replaced on the next request. A live but unresponsive owner is reported as an error, not killed or replaced. Native LadybugDB locks are never bypassed: old extension versions and external clients holding the database still cause an open error. Reload **all** old Pi sessions using the chosen database before using the new shared service.
-- Each native query has a five-second timeout. Cancellation is propagated over the client connection and checked before work and commit, but cannot immediately interrupt a native query. Transport failures and timeouts are **not automatically retried**: a mutation may have committed before its response was lost. Verify state before retrying. The client request deadline is 30 seconds.
-- The owner's buffer pool is capped at 256 MiB with two query threads (not a cap on total process memory). Runtime loading uses the package's `jiti` dependency, independent of Pi's loader or development-only `tsx`.
+Graph writes outlive the session. `/tree`, `/fork`, and reload do not undo them.
+There is no encryption or automatic expiry. Don't store tokens, credentials,
+or sensitive file contents. New storage directories are requested with mode
+`0700`; existing directories retain their permissions.
 
-There is no encryption, automatic expiry, extraction, or background indexing. Only explicit tool calls or the refresh script with `--apply` write facts. Do not store secrets; normal OS permissions apply. New storage parent directories are requested with mode `0700`. For backup, stop requests from every session, send SIGTERM to the owner PID from the descriptor and wait for it to exit, then copy the database and LadybugDB companion files. Exclude `.service.json` and `.service-start.lock` discovery/lock artifacts. Stopping one Pi session alone does not stop the shared owner. Version 3 and 4 schemas upgrade automatically and additively to version 5 on service startup or the first data operation. Migration adds any missing Environment/TARGETS/stage definitions, then K8sContext, AzureSubscription, and IN_ENVIRONMENT tables. Existing entities, relationships, IDs, attributes, and timestamps are preserved. Other incompatible ontologies require an explicit migration or a fresh database.
+## Graph explorer
+
+On a trusted machine, start your clients with `PI_KNOWLEDGE_GRAPH_EXPLORER=1`,
+then open `http://127.0.0.1:7450/` with the default port. In interactive Pi,
+`/kg` opens the explorer and `/kg url` prints its actual address without launching
+a browser. Print, JSON, and RPC modes do not launch desktop applications.
+
+**Anyone on the local machine can read the graph while the explorer is on.**
+It has no login and no write controls. Don't expose it publicly or enable it
+where other users should not see the graph. Tool API routes on the same port
+remain authenticated.
+Changing this flag requires a coordinated owner restart; an older owner that was
+already serving the explorer continues doing so until stopped.
+
+- Search names, IDs, descriptions, paths, URLs, and other string attributes.
+  Filter by entity type, relationship, repository kind, or environment stage.
+- Select a node or arrow to inspect attributes, evidence, and incoming or
+  outgoing relationships. Use the entity list for keyboard navigation.
+- Focus the selected node's neighborhood, adjust the layout, or use **Schema**
+  to see what the graph accepts. Use **Refresh** after writes from other clients.
+
+The explorer shows at most **1,000 entities and 4,000 relationships** between
+those entities. Filters operate within that snapshot, and the interface reports
+truncation. There is no background polling or live telemetry. Assets are served
+locally, without a CDN. GitLab links are opened only when clicked. The explorer
+uses the same owner and queue as the tools; it cannot mutate facts but starting
+its owner can initialize storage. For a trusted remote machine, use an explicit
+SSH port forward rather than opening the service to the network.
+
+## Shared service lifecycle and safety
+
+The first operation that needs data starts the detached Node owner. Schema
+inspection alone does not start it. With the explorer enabled, starting Pi or
+opening `/kg` can also start the owner. Closing a session closes only that client;
+the owner stays up without an idle timeout or automatic indexing.
+
+To stop an owner deliberately:
+
+1. Coordinate with other clients and scheduled refresh jobs so they stop making
+   requests. Stop new sessions from starting the same owner during maintenance.
+2. Locate `<database>.service.json` beside the database. Verify that its `pid`
+   belongs to the expected Mnemos owner. Don't print or share the descriptor:
+   it also contains a bearer token.
+3. On the Linux release target, send that PID `SIGTERM` (for example,
+   `kill -TERM <verified-pid>`). Wait for the owner to exit and its descriptor
+   to disappear before copying files or starting a new owner.
+
+If a process is dead, the next request can recover its stale descriptor. Mnemos
+will not kill a live but unresponsive owner or bypass LadybugDB's writer lock.
+An atomic startup lock with heartbeat and stale recovery prevents competing
+owners from starting at the same time. Coordinate a shutdown before changing
+ports, switching explorer settings, or applying an ontology upgrade.
+
+## Back up and restore
+
+1. [Stop the shared owner](#shared-service-lifecycle-and-safety). Closing one
+   agent session is not enough.
+2. Copy the database and its LadybugDB companion files, including the adjacent
+   `<database>.ontology.json` compatibility manifest. Preserve the matching
+   ontology YAML and, if you use refresh, its ownership state. Do not copy
+   `.service.json` or `.service-start.lock` artifacts.
+3. Restore into a separate path first and verify it with the matching ontology.
+   Use a separate port (or `0`) while testing the restore. Never modify the
+   compatibility manifest to force a schema change.
+
+## Service limits
+
+| Area | Limit or behavior |
+| --- | --- |
+| Network | Binds only to `127.0.0.1`. Explorer requests check Host and Origin and use a restrictive content security policy. Private tool API requests require the exact Host and bearer token and reject browser Origin headers. |
+| API | Fixed graph actions, bounded snapshots, and health. No raw Cypher, arbitrary database paths, or shutdown endpoint. The private request body is capped at 128 KiB and the active queue at 128 requests. |
+| Credentials | Owner discovery metadata (`<database>.service.json`) is written with mode `0600` and contains the PID, port, protocol version, and bearer token. Treat it as a credential. |
+| Timeouts | Native queries have a five-second timeout. The client request deadline is 30 seconds. Cancellation is checked before work and commit, but cannot immediately interrupt a native query or roll back a committed mutation. |
+| Retries | Mutations are not automatically retried. If a response is lost, check whether it committed before issuing the write again. |
+| Memory and output | The native buffer pool is capped at 256 MiB with two query threads; that is not a total process memory cap. Graph tool text is capped at 40 KiB/1,500 lines and marked when clipped. CLI JSON is not clipped. |
+
+The service has no remote, multi-tenant mode. Control which agents can call
+`mnemos_edit_ontology` at the host level if you don't trust them to follow its
+[explicit-request instruction](ontology.md#edit-on-explicit-request).

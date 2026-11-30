@@ -1,47 +1,79 @@
-# Refresh reference
+# Refresh infrastructure facts
 
-## Keeping the graph fresh
+Use refresh when you want Mnemos to pick up changes from local infrastructure
+configuration without asking an agent to re-enter every fact. Start with a
+preview. The scanner reads selected local inventories; it does not audit live
+deployments or discover arbitrary custom ontology types.
 
-**Script:** `scripts/refresh.mjs`
+## Configure your sources
 
-**Configuration:** `~/.pi/agent/knowledge-graph/refresh.config.json` (or `--config`). Copy [the example](../scripts/refresh.config.example.json) and declare your own scan roots and confirmed mappings. No company-specific mappings are assumed.
+Copy [the example refresh configuration](../scripts/refresh.config.example.json)
+and set your checkout roots and verified mappings. The default configuration is
+`~/.pi/agent/knowledge-graph/refresh.config.json`; use `--config` to select another
+file. Paths inside the configuration resolve relative to that file, and `~/`
+expands to your home directory. No company-specific mappings are assumed.
+
+## Preview, then apply
 
 ```bash
-# Preview: default mode does not change graph facts or the ownership manifest.
-node scripts/refresh.mjs
-
-# Apply discovered changes and prune only script-owned, unedited stale facts.
-node scripts/refresh.mjs --apply
-
-# Alternative configuration/database/state/report paths:
-node scripts/refresh.mjs \
-  --config /path/to/refresh.config.json --db /path/to/graph.lbug \
-  --state /path/to/refresh-state.json --report-dir /path/to/reports --apply
+knowledge-graph-refresh --config /path/to/refresh.config.json --dry-run
+knowledge-graph-refresh --config /path/to/refresh.config.json --apply
 ```
 
-`npm --prefix /absolute/path/to/knowledge-graph run refresh -- --apply` is equivalent. `--help` lists the CLI options. Relative configuration paths resolve against the configuration file; `~/` expands to the home directory. The database respects `PI_KNOWLEDGE_GRAPH_DB`, `PI_CODING_AGENT_DIR`, and `PI_KNOWLEDGE_GRAPH_PORT`, just like Pi. Independent databases need their own state file and HTTP port.
+In a source checkout, use `node scripts/refresh.mjs` in place of
+`knowledge-graph-refresh`. Dry run is the default; it writes a report, not graph
+facts or ownership state. Reading the graph can start its local database owner.
+Read the report before your first `--apply`, especially the proposed removals,
+missing unmanaged facts, and failures. `--help` lists additional options.
 
-### What gets refreshed
+The tool uses the same database, ontology, and port settings as the agent
+adapters. Use `--db`, `--state`, and `--report-dir` to override locations. Give
+each independent graph its own state file and port (or port `0`). Reports go to
+`refresh-reports/` beside the state file by default.
 
-- **Repos:** existing local checkouts, origin metadata, and immutable repository kinds. Existing IDs are reused by checkout path; duplicate origins remain separate checkouts. New mixed Terraform/Terragrunt repositories require a `repoKinds` override rather than guessing.
-- **Module calls:** static Terragrunt sources, including local module checkout references and Git sources with `//subdirectory`/`?ref` suffixes. No individual unit/state entities are added. Caches, `.git`, `.pi`, `node_modules`, and build/vendor directories are excluded; no remote repositories are fetched or checked out.
-- **Environments/TARGETS:** literal `env` declarations, or an existing environment name explicitly declared as `environment`. Names, directory names, and production/nonproduction stage are not guessed. Environment association does not prove deployment.
-- **Contexts:** context names and cluster references projected through `kubectl config view`; no kubeconfig credential contents are saved and no cluster is contacted. Only explicit `contextEnvironments` entries create IN_ENVIRONMENT links; each entry is an array to support multiple environments. `kubeconfigDirectories`, `kubeconfigFiles`, and `KUBECONFIG` select inputs.
-- **Subscriptions:** cached `az account list` projected to ID/name/state only, plus literal subscription UUIDs in HCL. IN_ENVIRONMENT links require subscription and environment to be declared together in the same configuration file. No login or live deployment discovery is performed. Unmapped subscriptions remain unlinked.
+## What it reads
 
-### Ownership, safety, and failures
+| Source | What Mnemos records |
+| --- | --- |
+| Local Git checkouts | Checkout paths, origin metadata, and repository kind. Existing IDs are reused by checkout path; duplicate origins remain distinct. Mixed Terraform/Terragrunt repositories need an explicit `repoKinds` override. |
+| Terragrunt | Static module sources, including local checkouts and Git sources with subdirectory or ref suffixes. No remote fetches, individual unit entities, or state discovery. Caches, `.git`, `.pi`, `node_modules`, and build/vendor directories are excluded. |
+| Environment declarations | Literal `env` values, or an explicitly declared `environment` matching an existing name. Directory names and deployment stage are not inferred. A `TARGETS` edge is not evidence of a live deployment. |
+| Kubernetes contexts | Context names and cluster references from `kubectl config view`, without cluster contact or stored credentials. `kubeconfigDirectories`, `kubeconfigFiles`, and `KUBECONFIG` choose inputs. Only entries in `contextEnvironments` create `IN_ENVIRONMENT` links; each maps to an array of environments. |
+| Azure subscriptions | Cached IDs, names, and state from `az account list`, plus literal subscription IDs in HCL. A link requires subscription and environment in the same configuration file. No login or live deployment scan. |
 
-The script writes a private ownership manifest beside the database, by default **`graph.lbug.refresh-state.json`**. It owns only facts it actually creates: **the existing imported graph and manual relationships are never automatically adopted or pruned**. Missing unmanaged facts are listed in reports for review. Existing manual labels, descriptions, evidence, stage, and kinds are preserved; verified repo checkout/origin metadata may be refreshed.
+Refresh expects the built-in infrastructure model or a compatible additive
+extension. It refuses replacement ontologies that don't support its inputs;
+custom facts remain unmanaged. See the [ontology guide](ontology.md).
 
-Owned facts are updated or pruned only if they still exactly match their last applied state, including timestamps. Operator edits release ownership. The private, token-protected **`POST /refresh`** API compares expected state and performs the mutation in the same queued database transaction, preventing races with other Pi sessions. Entity deletion refuses to remove any remaining relationships: manual links are never removed by detach deletion. Concurrent changes are skipped and reported, not overwritten.
+## What it can change
 
-- A failed/incomplete source scan disables pruning for that source family. Disabled sources are not treated as authoritative empty inventories. Unresolved/dynamic module sources preserve owned relationships originating from the affected repository.
-- A per-state-file lock prevents overlapping refresh jobs. Reports, apply-mode before-snapshots, pending markers, and the ownership manifest are private (`0600`); updates are atomic. Only report files are written in dry-run mode, apart from the temporary job lock. A data read may start the shared service.
-- Ownership is persisted after each successful operation. An interrupted request is not blindly retried or claimed: the next run releases ownership for its uncertain result, protecting any surviving fact as manual. Application is not one all-or-nothing transaction; completed operations and conflicts are reported.
-- Refresh requires a complete snapshot. If the graph exceeds the current 1,000-node/4,000-edge API cap, it refuses writes/pruning rather than acting on a partial inventory.
-- Exit code **0** means completion, **2** means an enabled source was incomplete or a concurrent conflict was skipped (some updates may have applied), and **1** means failure. Detailed plans, missing unmanaged facts, issues, and results live in `refresh-reports/` beside the state file. Review reports before the first apply.
-- The conditional endpoint is advertised as a health capability, keeping existing tool clients compatible. Stop/restart an old owner once when installing this endpoint; the script refuses an unsafe apply against an owner without conditional-refresh support. Normal refresh runs do not restart the server or interrupt the browser.
+**Refresh prunes only facts it created and that still match its last applied
+state.** It does not adopt or prune pre-existing or manual facts. An operator edit
+releases ownership. Verified checkout/origin metadata may still be refreshed;
+manual names, descriptions, evidence, stages, and kinds are preserved. An entity
+with remaining relationships is not removed by detach deletion.
 
-### Optional scheduling
+- A failed, incomplete, or disabled source does not authorize pruning. An
+  unresolved or dynamic module source protects owned edges from that repository.
+- A per-state-file lock prevents overlapping refresh jobs. The owner compares
+  expected and current state in the same transaction as each write. Concurrent
+  changes are skipped and reported. An owner that lacks conditional refresh
+  support refuses apply; coordinate its restart if upgrading an older owner.
+- Ownership is recorded beside the database as `<database>.refresh-state.json`
+  by default. Reports, before-snapshots, pending markers, and ownership state are
+  private (`0600`). An interrupted write is not retried blindly; the next run
+  releases ownership for the uncertain result. Some operations may have applied
+  before an interruption because the whole run is not one transaction.
+- Refresh refuses writes when the snapshot is truncated at the current
+  **1,000 entity / 4,000 relationship** limits.
 
-No schedule is installed. After reviewing a dry-run and first apply, schedule the same command with your chosen scheduler. Use absolute package/config paths and the same database, ontology, state and port settings. Ensure Node, git and any enabled kubectl/az sources are on PATH. Missing sources disable pruning; configure log/report retention yourself.
+Exit codes: **0** completed, **2** skipped conflicts or incomplete enabled sources
+(some updates may have applied), **1** failure. Review the report for details.
+
+## Schedule refresh after verifying a run
+
+Mnemos does not install a schedule. After the first reviewed preview and apply,
+use your scheduler with absolute paths and the same database, ontology, port,
+and state settings. Put Node, Git, and any enabled `kubectl` or `az` tools on
+`PATH`. Plan report retention and check for nonzero exit codes. Normal refresh
+runs do not restart the owner or interrupt the explorer.

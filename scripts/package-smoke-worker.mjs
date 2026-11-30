@@ -21,8 +21,10 @@ for (const [bin, args] of [['knowledge-graph', ['--help']], ['knowledge-graph', 
   assert.equal(result.status, 0, result.stderr);
   if (args[0] === 'schema') JSON.parse(result.stdout);
 }
-let registered;
-const cleanup = await plugin.setup({ location: { directory: process.cwd() }, tool: { transform(fn) { fn({ add(value) { registered = value; } }); } } });
+const registeredTools = new Map();
+const cleanup = await plugin.setup({ location: { directory: process.cwd() }, tool: { transform(fn) { fn({ add(value) { registeredTools.set(value.name, value); } }); } } });
+const registered = registeredTools.get('knowledge_graph');
+const editor = registeredTools.get('mnemos_edit_ontology');
 const transport = new StdioClientTransport({ command: process.execPath, args: [base + meta.bin['knowledge-graph-mcp']], env: { ...process.env }, stderr: 'pipe' });
 const client = new Client({ name: 'package-smoke', version: '1' });
 try {
@@ -30,7 +32,12 @@ try {
   assert.equal(JSON.parse(created.content[0].text).name, 'Smoke');
   await client.connect(transport);
   const tools = await client.listTools();
-  assert.deepEqual(tools.tools[0].inputSchema, registered.input);
+  assert.deepEqual(tools.tools.find(t => t.name === 'knowledge_graph').inputSchema, registered.input);
+  const mcpEditor = tools.tools.find(t => t.name === editor.name);
+  assert.deepEqual(mcpEditor.inputSchema, editor.input);
+  assert.equal(mcpEditor.description, editor.description);
+  const rejected = await client.callTool({ name: editor.name, arguments: { action: 'inspect' } });
+  assert.equal(rejected.isError, true); // The packaged ontology is never editable.
   const result = await client.callTool({ name: 'knowledge_graph', arguments: { action: 'get', id: 'smoke' } });
   assert.equal(JSON.parse(result.content[0].text).name, 'Smoke');
   const endpoint = JSON.parse(await readFile(process.env.PI_KNOWLEDGE_GRAPH_DB + '.service.json', 'utf8'));

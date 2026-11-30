@@ -1,10 +1,10 @@
-# Release 0.2.0 (unreleased)
+# Maintainer release checklist
 
 The npm package is `@laurindustries/mnemos`. Confirm npm scope access,
 publication authorization, and the rights to publish the MIT-licensed source and
 bundled assets before releasing. Dependencies retain their own licenses.
 
-## Before publishing
+## Release gates
 
 - [x] Set npm repository, homepage, and issue tracker metadata for
   [LaurIndustries/mnemos](https://github.com/LaurIndustries/mnemos).
@@ -17,7 +17,7 @@ bundled assets before releasing. Dependencies retain their own licenses.
 - [ ] Complete host acceptance for the final tarball: invoke `knowledge_graph`
   in real OpenCode 2 and Pi sessions, then check cancellation and cleanup.
   Local path loading and adapter-level tests do not cover those host events.
-  After publication, verify each pinned registry install in a clean profile.
+- [ ] Verify each pinned npm install in a clean profile as part of the release smoke check.
 - [ ] Review current production and development audits and record an explicit
   decision on any advisories. Verify npm ownership and authorization before
   creating the release or publishing.
@@ -44,11 +44,15 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
   Stop an older owner before upgrading; updating a client alone cannot disable
   an explorer that is already running. See [operations](operations.md).
 - Linux x64 is the automated release target. Other upstream native binaries are
-  listed in the [README](../README.md); their availability does not establish
-  full host compatibility. Keep optional dependencies enabled. Bun needs Node
+  listed in the [installation guide](getting-started.md#install-from-npm). Their
+  availability does not establish full host compatibility. Keep optional
+  dependencies enabled. Bun needs Node
   on PATH (or `PI_KNOWLEDGE_GRAPH_NODE`) for the database owner.
 
 ## Local release evidence
+
+These are prior verification results, not a claim that every later change has
+passed full host acceptance. Re-run the checks for the final tarball.
 
 - On Linux x64, Node 22.19.0 and 24.22.3 passed all 45 unit/integration tests,
   both Chromium tests, documentation checks, and production tarball smoke.

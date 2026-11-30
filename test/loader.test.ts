@@ -24,7 +24,7 @@ test("Pi manifest and legacy wrapper each load one adapter per runtime", async (
         const tools: string[] = [], commands: string[] = [];
         let shutdown: any;
         adapter({ registerTool(t: any) { tools.push(t.name); }, registerCommand(n: string) { commands.push(n); }, on(n: string, fn: any) { if (n === "session_shutdown") shutdown = fn; } });
-        assert.deepEqual(tools, ["knowledge_graph"]);
+        assert.deepEqual(tools, ["knowledge_graph", "mnemos_edit_ontology"]);
         assert.deepEqual(commands, ["kg"]);
         await shutdown();
       }

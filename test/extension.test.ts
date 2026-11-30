@@ -22,7 +22,7 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
   let command: any;
   const messages: any[] = [];
   const api = {
-    registerTool: (value: any) => { tool = value; },
+    registerTool: (value: any) => { if (value.name === "knowledge_graph") tool = value; },
     registerCommand: (name: string, value: any) => { assert.equal(name, "kg"); command = value; },
     on: (name: string, value: any) => {
       if (name === "session_shutdown") shutdown = value;
@@ -107,7 +107,7 @@ test("default graph is user-wide across working directories and shutdown affects
   const path = join(dir, "knowledge-graph", "graph.lbug");
   const session = (cwd: string) => {
     let tool: any, shutdown: any;
-    extension({ registerTool: (value: any) => { tool = value; }, registerCommand: () => {},
+    extension({ registerTool: (value: any) => { if (value.name === "knowledge_graph") tool = value; }, registerCommand: () => {},
       on: (name: string, value: any) => { if (name === "session_shutdown") shutdown = value; } } as unknown as ExtensionAPI);
     return { call: (input: any) => tool.execute("test", input, undefined, undefined, { cwd, mode: "print" }),
       close: () => shutdown() };

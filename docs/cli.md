@@ -1,146 +1,143 @@
-# Cli reference
+# CLI and tool reference
 
-## Command CLI
+Use `knowledge_graph` in agent sessions or `knowledge-graph` in a terminal to
+query and change graph facts. Use `mnemos_edit_ontology` only when the user
+asks to change the YAML schema itself. Facts and schema are separate.
 
-The installed `knowledge-graph` bin is a general-purpose command CLI (not a TUI).
-From the checkout use `npm run cli -- ...` or `node scripts/cli.mjs ...`.
-It uses runtime `jiti`, the same `GraphClient` validation and lazy `SharedGraphStore`,
-and the existing daemon; it does not open a native DB connection of its own.
+## Command-line usage
+
+Use `knowledge-graph` after installing the package. In a checkout, replace it
+with `node scripts/cli.mjs` or run `npm run cli -- <arguments>`. To try these
+operations without touching your default database, use the
+[scratch graph walkthrough](getting-started.md#try-it-from-the-terminal).
 
 ```bash
 knowledge-graph --help
-knowledge-graph schema
 knowledge-graph schema --human
-knowledge-graph --db /tmp/example-graph.lbug upsert-entity project:demo --entity-type Project --name Demo
-knowledge-graph --db /tmp/example-graph.lbug upsert-entity repo:demo --entity-type Repo --name Demo --kind generic --local-path /work/demo
-knowledge-graph --db /tmp/example-graph.lbug upsert-edge --from project:demo --to repo:demo --edge-type HAS_REPO
-knowledge-graph --db /tmp/example-graph.lbug get repo:demo
-knowledge-graph --db /tmp/example-graph.lbug search --query demo --filters '{"kind":"generic"}' --limit 20
-knowledge-graph --db /tmp/example-graph.lbug neighbors project:demo --direction out
-knowledge-graph --db /tmp/example-graph.lbug delete-edge --from project:demo --to repo:demo --edge-type HAS_REPO
-knowledge-graph --db /tmp/example-graph.lbug delete-entity repo:demo
-knowledge-graph --db /tmp/example-graph.lbug request --input '{"action":"get","id":"project:demo"}'
+knowledge-graph upsert-entity project:demo --entity-type Project --name Demo
+knowledge-graph upsert-entity repo:demo --entity-type Repo --name Demo --kind generic
+knowledge-graph upsert-edge --from project:demo --to repo:demo --edge-type HAS_REPO
+knowledge-graph neighbors project:demo --direction out
+knowledge-graph search --filters '{"kind":"generic"}' --limit 20
+knowledge-graph request --input '{"action":"get","id":"project:demo"}'
 ```
 
-`get`, `neighbors`, `upsert-entity`, and `delete-entity` accept a positional ID or
-`--id`. Hyphenated flags map to shared request fields: `--entity-type` →
-`entity_type`, `--edge-type` → `edge_type`, `--local-path` → `localPath`,
-`--gitlab-url` → `gitlabUrl`. Other fields: `--name`, `--from`, `--to`, `--query`,
-`--limit`, `--direction`, `--kind`, `--stage`, `--description`, `--source`.
-Use `--attributes '{"replicas":3,"enabled":true}'` and `--filters` for configured
-custom scalar attributes; consult `schema` for applicability and required fields.
+With the exception of `schema`, the data commands above use or start the shared
+owner. Use `--db FILE` and `--ontology FILE` to override the corresponding
+[environment settings](operations.md#shared-configuration-and-coexistence)
+before the CLI loads the ontology. `--help` works without valid settings or an
+ontology; `schema` validates the configured ontology without opening storage.
 
-Raw requests use underscore action names. `request` without `--input`,
-`request --input -`, or `--input -` reads one JSON request from stdin.
-`--input JSON` also works without a command; with a command its action must match.
-Raw input cannot mix with field flags/positional IDs. `--flag=value` is supported.
-Deletes are explicit and noninteractive; entity deletion removes incident edges.
-There are no implicit deletes or automatic mutation retries.
+### Flags and JSON input
 
-JSON results are emitted only on stdout (also with explicit `--json`), without the
-host-adapter text cap, so large results remain valid JSON. `schema --human` is the
-only text result mode. Errors are JSON `{ "error": "..." }` on stderr, with empty
-stdout. Exit codes: 0 success, 2 usage/input errors, 1 configuration/store errors,
-130 SIGINT, 143 SIGTERM. Store-level semantic constraints use exit 1.
-Cancellation cannot roll back a committed mutation; it closes only this client's
-requests, never kills the shared daemon.
+- Command names and field flags use hyphens. JSON uses the action and field
+  names in the table below. For example, `--entity-type` maps to `entity_type`,
+  `--edge-type` to `edge_type`, `--local-path` to `localPath`, and `--gitlab-url`
+  to `gitlabUrl`. `--flag=value` is supported.
+- `get`, `neighbors`, `upsert-entity`, and `delete-entity` accept one positional
+  ID or `--id`. Other fields include `--name`, `--from`, `--to`, `--query`,
+  `--limit`, `--direction`, `--kind`, `--stage`, `--description`, and `--source`.
+  Pass custom values via `--attributes '{"replicas":3,"enabled":true}'` or
+  query them with `--filters JSON`, based on the configured ontology.
+- `request` with no input flag, `request --input -`, and `--input -` read one
+  JSON request from stdin. `--input JSON` also works without a command. If you
+  also name a command, its action must match the JSON. Don't mix raw JSON with
+  positional IDs or field flags.
 
-`--db FILE` and `--ontology FILE` override their shared environment variables
-**before** ontology-dependent modules load. Defaults and relative paths follow
-[Shared configuration](operations.md#shared-configuration-and-coexistence). `--help` works even
-with invalid ontology/environment configuration, without creating DB directories
-or spawning a service; `schema` is also lazy and does not start a daemon.
-Existing `knowledge-graph-mcp` and `knowledge-graph-refresh` bins are unchanged.
+### Output and exit status
+
+Successful results are JSON on stdout (`--json` is optional). `schema --human`
+prints readable text instead. Errors are JSON of the form `{"error":"…"}` on
+stderr with empty stdout. CLI JSON is not subject to the agent tool's output cap.
+
+| Exit | Meaning |
+| --- | --- |
+| `0` | Success |
+| `2` | Usage or input error |
+| `1` | Configuration or store error, including graph constraints |
+| `130` / `143` | Interrupted by `SIGINT` / `SIGTERM` |
+
+Commands do not ask for confirmation or retry mutations. Closing the CLI does
+not stop the detached graph owner. Cancellation does not undo a committed write.
 
 ## Tool: `knowledge_graph`
 
-The table describes the default ontology's common fields. Configured custom
-entity/edge scalar attributes use `attributes`; exact entity search uses `filters`.
-Use `schema` for per-type applicability, enums, immutable and required fields.
+Read and write facts using the selected [ontology](ontology.md). The table uses
+the built-in model; call `schema` to see the actual per-type rules. Configured
+custom scalar values go in `attributes` for writes and `filters` for exact
+search matches.
 
-| Action | Required fields | Optional fields |
+| Action | Required fields | Common optional fields |
 | --- | --- | --- |
 | `schema` | — | — |
-| `upsert_entity` | `id`, `entity_type`, `name`; `kind` for a new Repo | `description`, `source`; Repo: `localPath`, `gitlabUrl`; Environment: `stage` |
-| `upsert_edge` | `from`, `to`, `edge_type` | `description`, `source` |
 | `get` | `id` | — |
 | `search` | — | `query`, `entity_type`, `kind`, `stage`, `filters`, `limit` |
 | `neighbors` | `id` | `direction` (`in`, `out`, `both`), `edge_type`, `limit` |
+| `upsert_entity` | `id`, `entity_type`, `name`; `kind` for a new Repo | `description`, `source`, `attributes`; Repo: `localPath`, `gitlabUrl`; Environment: `stage` |
+| `upsert_edge` | `from`, `to`, `edge_type` | `description`, `source`, `attributes` |
 | `delete_edge` | `from`, `to`, `edge_type` | — |
 | `delete_entity` | `id` | — |
 
-Examples of tool arguments:
+### Record a relationship with evidence
+
+Create both endpoints before linking them. For example, a Terragrunt repo can
+point to a Terraform module repo using `CALLS`:
 
 ```json
-{"action":"upsert_entity","id":"project:payments","entity_type":"Project","name":"Payments","source":"README.md"}
+{"action":"upsert_entity","id":"repo:payments/live","entity_type":"Repo","name":"Payments live","kind":"terragrunt"}
 ```
 
 ```json
-{"action":"upsert_entity","id":"repo:platform/live-app","entity_type":"Repo","name":"Live app","kind":"terragrunt","localPath":"/home/me/git/live-app","gitlabUrl":"git@gitlab.example.com:platform/live-app.git"}
+{"action":"upsert_entity","id":"repo:modules/api","entity_type":"Repo","name":"API module","kind":"terraform-module"}
 ```
 
 ```json
-{"action":"upsert_entity","id":"repo:modules/app","entity_type":"Repo","name":"App module","kind":"terraform-module","gitlabUrl":"https://gitlab.example.com/modules/app"}
+{"action":"upsert_edge","from":"repo:payments/live","to":"repo:modules/api","edge_type":"CALLS","source":"terragrunt.hcl:12"}
 ```
 
-```json
-{"action":"upsert_edge","from":"project:payments","to":"repo:platform/live-app","edge_type":"HAS_REPO"}
-```
+Reuse stable IDs to update rather than duplicate facts. Omitted `description`
+and `source` are preserved; an empty string clears them. A source is a reference
+for the reader to check, not an independently verified claim.
 
-```json
-{"action":"upsert_edge","from":"repo:platform/live-app","to":"repo:modules/app","edge_type":"CALLS","source":"terragrunt.hcl terraform.source"}
-```
+### Query a relationship in the right direction
 
-```json
-{"action":"neighbors","id":"repo:platform/live-app","direction":"out"}
-```
-
-```json
-{"action":"search","query":"gitlab.example.com","entity_type":"Repo","kind":"terragrunt","limit":10}
-```
-
-Create an environment and link a repo using these tool arguments:
-
-```json
-{"action":"upsert_entity","id":"environment:payments:prod","entity_type":"Environment","name":"Payments Production","stage":"production","source":"confirmed environment catalog"}
-```
-
-```json
-{"action":"upsert_edge","from":"repo:platform/live-app","to":"environment:payments:prod","edge_type":"TARGETS","source":"deployment configuration"}
-```
-
-Find production environments, then inspect an environment's incoming `TARGETS` edges to find its repos:
-
-```json
-{"action":"search","entity_type":"Environment","stage":"production"}
-```
+This asks which repositories target a known environment. Use `direction: "in"`
+because a `TARGETS` edge points *from* a repository *to* an environment:
 
 ```json
 {"action":"neighbors","id":"environment:payments:prod","edge_type":"TARGETS","direction":"in"}
 ```
 
-Or ask Pi: “Remember that the payments project's live-app repo calls the app module repo and targets Payments Production.” Use `/kg` to open the graph explorer, or `/kg schema` to see the database path and a human-readable schema without a model call. It shows relationships as arrows, explains their direction, and lists required/optional attributes. For programmatic inspection, `knowledge_graph` with `action: "schema"` returns named `entities`, `relationships` (explicit `from`/`to` endpoints), `shared_attributes` instead of positional nested arrays. The schema presentation follows the selected YAML ontology (version 5 by default). For IN_ENVIRONMENT, `relationships.IN_ENVIRONMENT.from.entity_type` is an array of the two allowed source types; other relationships retain their single-string source type.
+Use the same pattern with `IN_ENVIRONMENT` to find associated Kubernetes
+contexts and Azure subscriptions. The `stage` filter only matches environments;
+it does not find the repositories that point to them. `schema` returns named
+`entities`, `relationships` with explicit endpoints, and `shared_attributes`.
+For `IN_ENVIRONMENT`, the source endpoint lists both allowed types in an array.
 
-Record context/subscription metadata and explicit environment associations (create the environment first):
+### Limits and destructive operations
 
-```json
-{"action":"upsert_entity","id":"k8s-context:platform:prod","entity_type":"K8sContext","name":"platform-prod","source":"confirmed context inventory"}
-```
+Search is case-insensitive substring matching on string attributes such as ID,
+name, description, checkout path, and GitLab URL. It is not vector search or
+full-text ranking. Omit `query` to list matching entities. Search and neighbors
+default to 20 results and cap at 100, with no pagination cursor. Agent graph
+results are capped at 40 KiB/1,500 lines and marked when clipped. Narrow the
+query or use CLI JSON for complete results within the action's limit.
 
-```json
-{"action":"upsert_entity","id":"azure-subscription:verified-subscription-id","entity_type":"AzureSubscription","name":"Platform subscription","source":"confirmed Azure subscription inventory"}
-```
+Deletes are permanent. Deleting an entity also deletes incident edges. Missing
+entity IDs are errors; deleting an absent edge between existing compatible
+endpoints returns `deleted: 0`.
 
-```json
-{"action":"upsert_edge","from":"k8s-context:platform:prod","to":"environment:payments:prod","edge_type":"IN_ENVIRONMENT","source":"confirmed environment mapping"}
-```
+## Tool: `mnemos_edit_ontology`
 
-```json
-{"action":"upsert_edge","from":"azure-subscription:verified-subscription-id","to":"environment:payments:prod","edge_type":"IN_ENVIRONMENT","source":"confirmed environment mapping"}
-```
+Available in Pi, OpenCode, and MCP. The tool instructs agents to use it only
+when the user explicitly asks to edit ontology YAML, not to add a graph fact.
+This is a prompt rule, not access control: valid edits apply without a dialog.
 
-Use incoming IN_ENVIRONMENT neighbors of an Environment to find its contexts/subscriptions, or outgoing neighbors of either new type to find its environments. The browser filters include both types and the new relationship, with distinct node colors.
+| Action | Input | Result |
+| --- | --- | --- |
+| `inspect` | `{"action":"inspect"}` | Configured path, current YAML, and `base_sha256` |
+| `apply` | `action: "apply"`, the `base_sha256` from `inspect`, and complete replacement `yaml` | Whether the file was replaced; leaves the database and owner unchanged |
 
-Upserts require the same stable IDs to avoid duplicates. Omitted `description`/`source` preserve existing values; an empty string clears them. Entity upserts always require a name. Source strings are references to evidence, not automatically verified claims. Delete operations are permanent: deleting an entity also removes incident edges. Missing entity IDs are errors; deleting an absent edge between existing compatible endpoints returns `deleted: 0`.
-
-`search` uses case-insensitive substring matching on ID, name, description, local checkout path, and GitLab URL, not vector or full-text relevance ranking. Optional `entity_type`, repo `kind`, and environment `stage` filters are combined with the substring condition. `stage` filters environments, not the repos targeting them; use incoming `TARGETS` neighbors for the latter. Omit the query to list entities. Search and neighbor results are deterministic and limited to 20 by default, maximum 100; hitting the limit may omit more matches. No pagination cursor is provided. Host-adapter text output is capped at 40 KiB / 1500 lines; CLI JSON is not capped. Truncated adapter text ends with a marker; no full-result temporary file is created. Narrow the query or use CLI JSON for complete results.
+The target is the configured, user-owned YAML file. The tool rejects stale or
+incompatible edits and cannot edit the packaged default. Follow the
+[ontology editing and activation guide](ontology.md#edit-on-explicit-request).

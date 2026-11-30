@@ -1,4 +1,7 @@
-# Relocation and single-loader migration
+# Switch to the Mnemos Pi package
+
+Most users can [install Mnemos directly](getting-started.md#connect-pi). Use this
+guide if you already have a loader that points at an earlier checkout.
 
 If you have an archived Pi extension (for example,
 `~/.pi/agent/extensions/pi-knowledge-graph`), its manifest may load a thin
@@ -9,11 +12,11 @@ needs to be deleted.
 Use exactly one active adapter. While the compatibility loader is enabled, do not
 also install the destination through `pi install`, settings, or `-e`. To switch to
 package discovery, disable the old loader in Pi configuration first, then install
-the package directory or published npm source and reload. If keeping the loader,
+Mnemos from npm or a local package directory and reload. If keeping the loader,
 update its import when relocating the package. Pi deduplicates equivalent package
 sources but cannot identify an independent wrapper as the same adapter.
 
-A reload closes only that client's resources; it does not restart the shared
-owner or undo facts. Review ontology/protocol compatibility before an upgrade.
-Never stop a live owner without coordinating all clients. The packaged loader
-regression test uses a temporary wrapper; it does not modify your installation.
+Reloading closes only that client. It does not stop the shared graph owner or
+undo facts. See [how to activate a schema change](ontology.md#compatibility-and-migration)
+before upgrading an existing graph. The loader tests use a temporary wrapper;
+they do not modify your installation.

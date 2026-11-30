@@ -74,14 +74,22 @@ export function validateValue(value: unknown, key: string, attr: Attribute) {
 }
 export const legacyOntologyPath = fileURLToPath(new URL("./legacy-v5.json", import.meta.url));
 export const defaultOntologyPath = fileURLToPath(new URL("./ontology.yaml", import.meta.url));
-export function loadOntology(path = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY ?? defaultOntologyPath): Ontology {
-  const source = readFileSync(resolve(path), "utf8");
-  if (Buffer.byteLength(source) > 128 * 1024) fail("configuration exceeds 128 KiB");
+export const ONTOLOGY_MAX_BYTES = 128 * 1024;
+function parseSource(source: string) {
+  if (Buffer.byteLength(source) > ONTOLOGY_MAX_BYTES) fail("configuration exceeds 128 KiB");
   const doc = parseDocument(source, { uniqueKeys: true });
   if (doc.errors.length || doc.warnings.length) fail([...doc.errors, ...doc.warnings].map(e => e.message).join("; "));
-  const value = doc.toJS({ maxAliasCount: 0 });
+  return doc.toJS({ maxAliasCount: 0 });
+}
+export function parseOntology(source: string): Ontology {
+  return deepFreeze(validateOntology(parseSource(source)));
+}
+export function loadOntology(path = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY ?? defaultOntologyPath): Ontology {
+  const source = readFileSync(resolve(path), "utf8");
+  if (resolve(path) !== legacyOntologyPath) return parseOntology(source);
   // Keep the immutable historical baseline readable, without exposing its old prose field.
-  if (resolve(path) === legacyOntologyPath) delete value.rules;
+  const value = parseSource(source);
+  delete value.rules;
   return deepFreeze(validateOntology(value));
 }
 export function deepFreeze<T>(value: T): T { if (value && typeof value === "object") { Object.values(value).forEach(deepFreeze); Object.freeze(value); } return value; }

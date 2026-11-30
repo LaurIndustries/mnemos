@@ -3,6 +3,7 @@ import { toolDescription, toolParameters } from "./tool-contract.js";
 import { GraphClient } from "./api.js";
 import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatSchema } from "./ontology.js";
+import { executeOntologyEdit, ontologyEditTool } from "./ontology-editor.js";
 import { explorerEnabled } from "./service-protocol.js";
 export default function knowledgeGraph(pi: ExtensionAPI) {
   const client = new GraphClient();
@@ -23,6 +24,16 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
     parameters: toolParameters,
     async execute(_id, input, signal, _onUpdate, ctx) {
       return client.execute(input, ctx.cwd, signal);
+    },
+  });
+
+  pi.registerTool({
+    name: ontologyEditTool.name,
+    label: "Edit Mnemos Ontology",
+    description: ontologyEditTool.description,
+    parameters: ontologyEditTool.inputSchema,
+    async execute(_id, input, signal) {
+      return { ...await executeOntologyEdit(input, signal), details: {} };
     },
   });
 

@@ -29,6 +29,8 @@ refresh-state.json
 refresh.config.json
 ontology.local.yaml
 ontology.local.yml
+*.mnemos-edit.lock/
+.mnemos-ontology-*/
 refresh-reports/
 
 # OS/editor artifacts

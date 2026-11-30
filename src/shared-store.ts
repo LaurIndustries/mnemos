@@ -6,8 +6,8 @@ import { defaultOntologyPath, fingerprint, loadOntology } from "./config.js";
 import type { ConditionalResult, GraphSnapshot, GraphState } from "./store.js";
 import { canonicalDatabase, explorerEnabled, processAlive, readEndpoint, SERVICE_VERSION, servicePort, serviceRequest, startupLock, type ServiceEndpoint } from "./service-protocol.js";
 
-async function launch(path: string, ontologyPath: string): Promise<ServiceEndpoint> {
-  const child = fork(fileURLToPath(new URL("./service-bootstrap.mjs", import.meta.url)), [path], {
+async function launch(path: string, ontologyPath: string, expectedOntology: string): Promise<ServiceEndpoint> {
+  const child = fork(fileURLToPath(new URL("./service-bootstrap.mjs", import.meta.url)), [path, expectedOntology], {
     detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
     // Bun hosts must never load Ladybug's Node native binding in-process.
     execPath: process.env.PI_KNOWLEDGE_GRAPH_NODE ?? ((process.versions as Record<string, string>).bun ? "node" : process.execPath),
@@ -70,7 +70,7 @@ export class SharedGraphStore {
         if (health.ontology !== fingerprint(this.ontology)) throw new Error("Knowledge graph ontology differs from shared daemon; stop the owner and reload all clients with matching configuration");
         return existing;
       }
-      const endpoint = await launch(path, this.ontologyPath);
+      const endpoint = await launch(path, this.ontologyPath, fingerprint(this.ontology));
       const health = await serviceRequest(endpoint, "/health", undefined, signal) as {ontology?: string};
       if (health.ontology !== fingerprint(this.ontology)) throw new Error("Knowledge graph ontology changed during daemon startup; reload");
       return endpoint;

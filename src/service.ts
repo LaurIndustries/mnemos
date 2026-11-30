@@ -2,7 +2,7 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { GraphStore, type GraphState } from "./store.js";
-import { ACTIONS, type GraphInput } from "./ontology.js";
+import { ACTIONS, ONTOLOGY, type GraphInput } from "./ontology.js";
 import { fingerprint } from "./config.js";
 import { createExplorerHandler, explorerPaths } from "./explorer.js";
 import { descriptorPath, explorerEnabled, IDLE_MS, readEndpoint, SERVICE_VERSION, servicePort, startupLock, type ServiceEndpoint } from "./service-protocol.js";
@@ -117,9 +117,13 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
   return { endpoint, close: () => stop() };
 }
 
-export async function runService(path: string) {
+export async function runService(path: string, expectedOntology: string | undefined) {
   process.umask(0o077);
   try {
+    // Validate the daemon's loaded configuration before GraphStore can open storage or run DDL.
+    if (fingerprint(ONTOLOGY) !== expectedOntology) {
+      throw new Error("Knowledge graph ontology changed since the client loaded it; reload before starting the service");
+    }
     const service = await startService(path);
     const stop = () => { void service.close().then(() => process.exit(0), () => process.exit(1)); };
     process.on("SIGTERM", stop);

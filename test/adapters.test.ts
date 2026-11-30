@@ -1,12 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import plugin from "../src/opencode.js";
 import { toolParameters } from "../src/tool-contract.js";
+import { defaultOntologyPath } from "../src/config.js";
+import { ontologyEditTool } from "../src/ontology-editor.js";
 import { stopService } from "./service-helpers.js";
 
 test("native OpenCode registration and real MCP stdio coexist on one isolated database", async () => {
@@ -14,10 +16,16 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
   const db = join(dir, "graph.lbug");
   const oldDB = process.env.PI_KNOWLEDGE_GRAPH_DB;
   const oldPort = process.env.PI_KNOWLEDGE_GRAPH_PORT;
+  const oldOntology = process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY;
+  const ontology = join(dir, "ontology.yaml");
+  await copyFile(defaultOntologyPath, ontology);
+  process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = ontology;
   process.env.PI_KNOWLEDGE_GRAPH_DB = db; process.env.PI_KNOWLEDGE_GRAPH_PORT = "0";
   const selected = process.env.KG_TEST_PACKAGE ? (await import(process.env.KG_TEST_PACKAGE + "/src/opencode-bootstrap.mjs")).default : plugin;
-  let registered: any;
-  const cleanup = await selected.setup({ location: { directory: dir }, tool: { transform(fn: any) { fn({ add(value: any) { registered = value; } }); } } } as any);
+  const tools = new Map<string, any>();
+  const cleanup = await selected.setup({ location: { directory: dir }, tool: { transform(fn: any) { fn({ add(value: any) { tools.set(value.name, value); } }); } } } as any);
+  const registered = tools.get("knowledge_graph");
+  const editor = tools.get(ontologyEditTool.name);
   const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(process.env.KG_TEST_PACKAGE ?? ".", "scripts/mcp.mjs")], env: { ...process.env as Record<string,string>, PI_KNOWLEDGE_GRAPH_DB: db, PI_KNOWLEDGE_GRAPH_PORT: "0" }, stderr: "pipe" });
   const client = new Client({ name: "integration-test", version: "1" });
   try {
@@ -28,10 +36,23 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
     assert.equal(JSON.parse(created.content[0].text).name, "Both hosts");
     await client.connect(transport);
     const listed = await client.listTools();
-    assert.deepEqual(listed.tools[0].inputSchema, registered.input);
+    assert.deepEqual(listed.tools.find(t => t.name === "knowledge_graph")?.inputSchema, registered.input);
+    assert.deepEqual(listed.tools.find(t => t.name === ontologyEditTool.name), ontologyEditTool);
+    assert.equal(editor.description, ontologyEditTool.description);
+    assert.deepEqual(editor.input, ontologyEditTool.inputSchema);
     const read = await client.callTool({ name: "knowledge_graph", arguments: { action: "get", id: "shared" } });
     assert.equal(JSON.parse((read.content as any)[0].text).name, "Both hosts");
     assert.equal((await client.callTool({ name: "knowledge_graph", arguments: { action: "bad" } })).isError, true);
+    const first = JSON.parse((await editor.execute({ action: "inspect" }, context)).content[0].text);
+    const yaml = first.yaml + "\n# Requested change through MCP\n";
+    const edit = await client.callTool({ name: ontologyEditTool.name, arguments: { action: "apply", base_sha256: first.base_sha256, yaml } });
+    assert.equal(JSON.parse((edit.content as any)[0].text).applied, true);
+    const after = JSON.parse((await editor.execute({ action: "inspect" }, context)).content[0].text);
+    assert.equal(after.yaml, yaml);
+    const opencodeYaml = yaml + "# Second requested change through OpenCode\n";
+    const fromOpenCode = await editor.execute({ action: "apply", base_sha256: after.base_sha256, yaml: opencodeYaml }, context);
+    assert.equal(JSON.parse(fromOpenCode.content[0].text).applied, true);
+    assert.equal(await readFile(ontology, "utf8"), opencodeYaml);
     await client.close();
     if (typeof cleanup === "function") await cleanup();
   } finally {
@@ -39,6 +60,7 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
     await stopService(db);
     if (oldDB === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_DB; else process.env.PI_KNOWLEDGE_GRAPH_DB = oldDB;
     if (oldPort === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_PORT; else process.env.PI_KNOWLEDGE_GRAPH_PORT = oldPort;
+    if (oldOntology === undefined) delete process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY; else process.env.PI_KNOWLEDGE_GRAPH_ONTOLOGY = oldOntology;
     await rm(dir, { recursive: true, force: true });
   }
 });

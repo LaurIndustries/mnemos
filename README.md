@@ -2,150 +2,77 @@
 
 ![Mnemos wordmark](docs/assets/mnemos-readme.svg)
 
-Mnemos is a YAML-extensible knowledge graph with a CLI, native Pi and OpenCode 2
-adapters, and a stdio MCP server. Hosts share one
-Node daemon per canonical database path. No embeddings or external DB server.
+**Shared memory for coding agents.** Give a fresh Pi, OpenCode, or MCP session
+access to the durable facts another session recorded, without replaying the old
+chat or pasting the same context again.
 
-**0.2.0 is unreleased and not published to npm yet.** Use a local directory or
-built tarball today. See [release status and checklist](docs/release.md).
+Mnemos stores named things, the relationships between them, and references to
+their sources in a local knowledge graph. Start with projects, repositories,
+and environments. Add your own types in YAML when your work needs them.
 
-## Install
+[Get started](docs/getting-started.md) · [Read the docs](docs/README.md) · [Report an issue](https://github.com/LaurIndustries/mnemos/issues)
 
-Requires **Node 22.19.0+**. Automated release checks target Linux x64.
-LadybugDB 0.22.3 also provides native binaries for Linux arm64, macOS x64/arm64,
-and Windows x64; this release does not claim full host support on those targets.
-Keep optional dependencies enabled: they supply platform-specific native binaries.
-Do not use `--omit=optional`. No browser installation is required for consumers.
+## Try a handoff
 
-After publication (these registry commands are not available yet):
+In one connected agent session, ask:
+
+> In Mnemos, record that the Payments project includes the `payments-api`
+> repository. Use `project:payments` and `repo:payments/api` as IDs and
+> record `README.md` as the source for the relationship.
+
+Open another session with the **same Mnemos database**, then ask:
+
+> Which repositories belong to `project:payments`? Include the source of each
+> relationship you find in Mnemos.
+
+The new session can read the saved relationship and its source reference. It
+still needs to check that reference before relying on a stale or high-impact
+claim. No model or agent required for the [terminal walkthrough](docs/getting-started.md#try-it-from-the-terminal).
+
+## What you can do
+
+| Need | Use Mnemos to… |
+| --- | --- |
+| Pick up where another session stopped | Save and retrieve durable project context across compatible clients. |
+| Explain how things connect | Follow directed relationships, such as a Terragrunt repo calling a module or a repo targeting an environment. |
+| Check where a fact came from | Attach a file path, URL, or other source reference to an entity or relationship. |
+| Fit the graph to your work | Define your own types, attributes, and allowed relationships in [YAML](docs/ontology.md). |
+| See the bigger picture | Open the optional [read-only explorer](docs/operations.md#graph-explorer) to follow links and inspect evidence. |
+
+## Get started
+
+Use **Node 22.19.0+** and keep optional npm dependencies enabled; they supply
+the native database binary. Linux x64 is the automated release target.
+
+For the terminal commands, install from npm:
 
 ```bash
-npm install @laurindustries/mnemos@0.2.0
-# Or install the three command bins globally:
 npm install -g @laurindustries/mnemos@0.2.0
 ```
 
-From an obtained source directory:
+Pi and OpenCode can install Mnemos directly; neither requires a global npm install.
 
-```bash
-cd /path/to/mnemos
-npm ci
-npm pack
-# Install the resulting archive in a separate consumer project:
-npm install /path/to/mnemos/laurindustries-mnemos-0.2.0.tgz
-```
+| Using | Start here |
+| --- | --- |
+| Pi | [Install the Pi extension](docs/getting-started.md#connect-pi) |
+| OpenCode 2 | [Load the native plugin](docs/getting-started.md#connect-opencode-2) |
+| An MCP client | [Connect over stdio](docs/getting-started.md#connect-an-mcp-client) |
+| A terminal | [Create and query a scratch graph](docs/getting-started.md#try-it-from-the-terminal) |
 
-Local adapters can load the directory after `npm ci`. Runtime TypeScript uses
-shipped `jiti`, not development-only `tsx`. **`npm run build` is typechecking**;
-it does not produce compiled JS. Package exports and bins are runtime bootstraps.
-Pi is an optional peer, absent from standalone production installations.
+## Know what you’re storing
 
-## Pi
+- **Facts, not transcripts.** Mnemos does not automatically index chats or code.
+  A stored source reference is not independently verified. Search matches text
+  and filters; it isn’t semantic or vector search.
+- **Local, not cloud-synced.** Clients on the same machine share a graph when
+  pointed at the same database. No external database server is required.
+- **Persistent by design.** Reloading or forking a chat does not undo graph
+  writes. Deletion is permanent; keep [backups](docs/operations.md#back-up-and-restore)
+  and don’t store secrets. When enabled, the explorer is readable by other local
+  users.
+- **Schema edits are separate from fact writes.** `mnemos_edit_ontology` is for
+  [explicitly requested edits](docs/ontology.md#edit-on-explicit-request).
+  This is a tool instruction, not access control: a valid edit writes without
+  a confirmation dialog.
 
-```bash
-pi install /absolute/path/to/mnemos
-# After publication only:
-pi install npm:@laurindustries/mnemos@0.2.0
-```
-
-Choose one source, not both. `--local` installs into a trusted project's settings.
-The manifest loads only `src/index.ts`. Do not also load an archived compatibility
-loader: see [relocation and single-loader migration](docs/relocation.md).
-The `knowledge_graph` tool shares the schema. `/kg schema` shows it without
-starting the graph service. If the explorer is enabled, `/kg` opens it and
-`/kg url` prints its URL.
-
-## OpenCode 2 native plugin
-
-In OpenCode 2 configuration, use the native `plugins` array:
-
-```json
-{ "plugins": ["/absolute/path/to/mnemos"] }
-```
-
-After publication, replace the local path with the pinned registry specifier:
-
-```json
-{ "plugins": ["@laurindustries/mnemos@0.2.0"] }
-```
-
-The package root exports the native OpenCode 2 plugin, type-checked against
-`@opencode/plugin` 2.4.3 without shipping the SDK. OpenCode 1 is not supported.
-Bun dispatches the database daemon to Node on PATH; set `PI_KNOWLEDGE_GRAPH_NODE`
-if needed. See [release checks](docs/release.md) for tested host behaviors.
-Do not declare a second auto-discovered wrapper.
-
-## MCP stdio
-
-Generic client configuration (client formats differ):
-
-```json
-{
-  "mcpServers": {
-    "knowledge-graph": {
-      "command": "node",
-      "args": ["/absolute/path/to/mnemos/scripts/mcp.mjs"],
-      "env": { "PI_KNOWLEDGE_GRAPH_DB": "/absolute/path/to/graph.lbug" }
-    }
-  }
-}
-```
-
-For a consumer installation, replace the script path with
-`/absolute/path/to/project/node_modules/@laurindustries/mnemos/scripts/mcp.mjs`.
-A global installation also provides `knowledge-graph-mcp` on PATH.
-Stdout is protocol-only; diagnostics go to stderr. There is no HTTP MCP transport,
-raw Cypher, remote access or expanded authentication surface.
-
-## CLI quickstart
-
-Use installed bins on PATH (or `npx --no-install knowledge-graph` in a consumer
-project). In the checkout, use `node scripts/cli.mjs` instead.
-
-```bash
-knowledge-graph --help
-knowledge-graph schema --human
-knowledge-graph --db ./demo.lbug upsert-entity project:demo --entity-type Project --name Demo
-knowledge-graph --db ./demo.lbug get project:demo
-knowledge-graph --db ./demo.lbug search --query demo
-knowledge-graph-refresh --help
-```
-
-`--db FILE` and `--ontology FILE` select storage and a complete YAML ontology
-before modules load. `schema` and CLI help do not start storage. Custom scalar
-writes use `--attributes JSON`; exact search uses `--filters JSON`.
-See [CLI and tool reference](docs/cli.md) and [ontology](docs/ontology.md).
-
-## Configuration and data safety
-
-- Default DB: `~/.pi/agent/knowledge-graph/graph.lbug`, independent of Pi presence.
-- `PI_CODING_AGENT_DIR` changes the compatibility root for **all** hosts.
-- `PI_KNOWLEDGE_GRAPH_DB` and `PI_KNOWLEDGE_GRAPH_ONTOLOGY` select explicit files.
-  Relative paths resolve against process/session cwd; use absolute shared paths.
-- `PI_KNOWLEDGE_GRAPH_PORT`: loopback port (default 7450; 0 means ephemeral).
-- `PI_KNOWLEDGE_GRAPH_EXPLORER=1`: opt in to the unauthenticated read-only explorer.
-- `PI_KNOWLEDGE_GRAPH_NODE`: Node executable for daemon dispatch.
-
-Use identical ontology, port, and explorer settings for clients of the same database. Mismatched
-live owners are refused, never killed automatically. Existing DBs are not moved
-or merged. Additive initialization/migrations can occur on opening storage.
-Graph writes persist across host reloads, session forks and shutdowns. Deletes
-are permanent; cancellation cannot roll back a committed mutation. Never blindly
-retry a mutation after a lost response. Never store secrets.
-
-The explorer is **off by default**. When enabled, `http://127.0.0.1:7450/` is
-**read-only but unauthenticated**: other local users can read it. Do not expose
-it publicly. The tool API always requires a private bearer token. Closing a client
-does not stop the owner or change its settings. Back up only after
-coordinated owner shutdown; keep the ontology manifest, exclude credential/service
-artifacts. See [operations, security, backup and coexistence](docs/operations.md).
-
-## Reference
-
-- [Ontology and compatibility/migrations](docs/ontology.md)
-- [CLI and shared tool actions](docs/cli.md)
-- [Operations and explorer limitations](docs/operations.md)
-- [Refresh: preview, ownership, pruning and scheduling](docs/refresh.md)
-- [Development and tests](docs/development.md) · [Brand assets](docs/branding.md)
-- [Release checklist and known blockers](docs/release.md)
-- [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[CLI and tools](docs/cli.md) · [Refresh infrastructure facts](docs/refresh.md) · [Release checks](docs/release.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
