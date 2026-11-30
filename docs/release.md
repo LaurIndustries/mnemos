@@ -31,7 +31,7 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 ## Publish from GitHub Actions
 
 1. In npm Trusted Publishing, configure the GitHub repository
-   `LaurIndustries/mnemos` and the exact workflow filename `publish.yml`.
+   `LaurIndustries/mnemos` and the exact workflow filename `publish.yaml`.
    Allow direct `npm publish`; this workflow does not use a stored token.
 2. Set the new version in `package.json` and `package-lock.json`, update the
    install examples and changelog, and push the reviewed release commit.
