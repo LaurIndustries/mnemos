@@ -1,6 +1,6 @@
 {
   "name": "@laurindustries/mnemos",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Mnemos: a shared LadybugDB knowledge graph for Pi, OpenCode, MCP, and the CLI",
   "type": "module",
   "license": "MIT",
@@ -42,13 +42,12 @@
     "test": "tsx --test test/*.test.ts",
     "test:browser": "tsx --test browser/*.test.ts",
     "typecheck": "tsc --noEmit",
-    "refresh": "node scripts/refresh.mjs",
     "cli": "node scripts/cli.mjs",
     "build": "tsc --noEmit",
     "test:package": "node scripts/package-smoke.mjs",
     "check:docs": "node scripts/check-docs.mjs",
     "validate:release": "npm run typecheck && npm test && npm run check:docs && npm run test:package",
-    "prepack": "npm run typecheck && npm run check:docs"
+    "prepack": "npm run typecheck && npm run check:docs && node scripts/package-members.mjs"
   },
   "dependencies": {
     "@ladybugdb/core": "0.22.3",
@@ -82,8 +81,7 @@
   },
   "bin": {
     "knowledge-graph": "scripts/cli.mjs",
-    "knowledge-graph-mcp": "scripts/mcp.mjs",
-    "knowledge-graph-refresh": "scripts/refresh.mjs"
+    "knowledge-graph-mcp": "scripts/mcp.mjs"
   },
   "peerDependenciesMeta": {
     "@earendil-works/pi-coding-agent": {

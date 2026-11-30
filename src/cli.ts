@@ -1,9 +1,14 @@
+import { execFile } from "node:child_process";
+
 // Keep ontology-dependent modules behind the configuration/ help boundary.
 const commands = ["schema", "get", "search", "neighbors", "upsert-entity", "upsert-edge", "delete-entity", "delete-edge"];
 const flags: Record<string, string> = { id: "id", "entity-type": "entity_type", name: "name", from: "from", to: "to", "edge-type": "edge_type", query: "query", limit: "limit", direction: "direction", attributes: "attributes", filters: "filters", kind: "kind", stage: "stage", "local-path": "localPath", "gitlab-url": "gitlabUrl", description: "description", source: "source" };
 const help = `Usage: knowledge-graph COMMAND [ID] [OPTIONS]
 Commands: schema, get, search, neighbors, upsert-entity, upsert-edge,
-          delete-entity, delete-edge, request
+          delete-entity, delete-edge, request, explorer
+Explorer: knowledge-graph explorer [--url] [--db FILE] [--ontology FILE]
+          Explicitly opts in to the local read-only explorer and opens a browser.
+          --url starts the explorer and prints its URL without opening a browser.
 get/neighbors/upsert-entity/delete-entity accept one positional ID.
 Flags: --id --entity-type --name --from --to --edge-type --query --limit
        --direction in|out|both --attributes JSON --filters JSON
@@ -12,7 +17,8 @@ Raw: knowledge-graph [COMMAND|request] --input JSON (use - for stdin)
      knowledge-graph request (reads stdin); raw action uses underscores.
 Raw input cannot be combined with field flags or positional IDs.
 Output: JSON on stdout, no text cap. Errors: JSON on stderr.
-        schema --human prints formatSchema text; --json is accepted explicitly.
+        schema --human prints readable text; explorer --url prints a bare URL.
+        --json is accepted explicitly.
 Config: --db FILE overrides MNEMOS_DB; relative paths use cwd.
         Default: $PI_CODING_AGENT_DIR/knowledge-graph/graph.lbug
         (PI_CODING_AGENT_DIR defaults to ~/.pi/agent).
@@ -31,21 +37,38 @@ const json = (value: unknown) => JSON.stringify(value, (_key, v) => typeof v ===
 function parseJson(text: string): unknown {
   try { return JSON.parse(text); } catch { throw new UsageError("Invalid JSON input"); }
 }
+
+function openBrowser(url: string, signal: AbortSignal) {
+  const [command, ...args] = process.platform === "darwin" ? ["open", url] as const
+    : process.platform === "win32" ? ["rundll32.exe", "url.dll,FileProtocolHandler", url] as const
+    : ["xdg-open", url] as const;
+  return new Promise<boolean>(resolve => {
+    execFile(command, args, { signal, timeout: 5_000, killSignal: "SIGKILL", windowsHide: true },
+      error => resolve(!error));
+  });
+}
+
 export async function main(argv: string[]) {
   if (argv.includes("--help") || argv.includes("-h")) { console.log(help); return; }
   let client: import("./api.js").GraphClient | undefined;
   const controller = new AbortController();
   let interrupted = 0;
-  const interrupt = () => { interrupted = 130; controller.abort(); };
-  const terminate = () => { interrupted = 143; controller.abort(); };
-  process.once("SIGINT", interrupt); process.once("SIGTERM", terminate);
+  const stop = (code: number) => {
+    interrupted ||= code;
+    process.exitCode = interrupted;
+    controller.abort();
+  };
+  const interrupt = () => stop(130);
+  const terminate = () => stop(143);
+  process.on("SIGINT", interrupt); process.on("SIGTERM", terminate);
   try {
     const options: Record<string, string> = {};
     const positional: string[] = [];
-    let human = false;
+    let human = false, urlOnly = false;
     for (let i = 0; i < argv.length; i++) {
       const arg = argv[i]!;
       if (arg === "--human") { human = true; continue; }
+      if (arg === "--url") { urlOnly = true; continue; }
       if (arg === "--json") continue;
       if (!arg.startsWith("--")) { positional.push(arg); continue; }
       const [key, ...rest] = arg.slice(2).split("=");
@@ -56,8 +79,30 @@ export async function main(argv: string[]) {
       options[key] = value;
     }
     const command = positional.shift();
-    if (command && !commands.includes(command) && command !== "request") throw new UsageError(`Unknown command: ${command}`);
+    if (command && !commands.includes(command) && command !== "request" && command !== "explorer") throw new UsageError(`Unknown command: ${command}`);
     const fields = Object.keys(options).filter(k => k in flags);
+    const applyConfig = () => {
+      if (options.db !== undefined) { if (!options.db) throw new UsageError("--db cannot be empty"); process.env.MNEMOS_DB = options.db; }
+      else if (process.env.MNEMOS_DB === "") throw new UsageError("MNEMOS_DB cannot be empty");
+      if (options.ontology !== undefined) { if (!options.ontology) throw new UsageError("--ontology cannot be empty"); process.env.MNEMOS_ONTOLOGY = options.ontology; }
+    };
+    const signal = controller.signal;
+    if (command === "explorer") {
+      if (positional.length || fields.length || options.input !== undefined || human) {
+        throw new UsageError("Usage: knowledge-graph explorer [--url] [--db FILE] [--ontology FILE]");
+      }
+      applyConfig();
+      signal.throwIfAborted();
+      const { GraphClient } = await import("./api.js");
+      client = new GraphClient();
+      const url = await client.getStore(process.cwd()).url({ signal, optIn: true });
+      if (urlOnly) { console.log(url); return; }
+      const opened = !signal.aborted && await openBrowser(url, signal);
+      console.log(json({ url, opened }));
+      if (!opened && !interrupted) console.error(json({ warning: "Could not launch a browser. Open the explorer URL manually." }));
+      return;
+    }
+    if (urlOnly) throw new UsageError("--url is only supported for explorer");
     let input: unknown;
     if (options.input !== undefined || command === "request") {
       if (fields.length || positional.length) throw new UsageError("Raw input cannot be mixed with fields or IDs");
@@ -87,18 +132,12 @@ export async function main(argv: string[]) {
       input = result;
     }
     if (human && (input as any)?.action !== "schema") throw new UsageError("--human is only supported for schema");
-    if (options.db !== undefined) { if (!options.db) throw new UsageError("--db cannot be empty"); process.env.MNEMOS_DB = options.db; }
-    if (options.ontology !== undefined) { if (!options.ontology) throw new UsageError("--ontology cannot be empty"); process.env.MNEMOS_ONTOLOGY = options.ontology; }
-    controller.signal.throwIfAborted();
+    applyConfig();
+    signal.throwIfAborted();
     const { GraphClient } = await import("./api.js");
-    const { validToolInput } = await import("./tool-contract.js");
-    if (!validToolInput(input)) throw new UsageError("Invalid knowledge_graph input: does not match tool JSON schema");
-    // Required action fields are checked before opening a DB, as well as by the store.
-    const request = input;
-    const required = request.action === "upsert_entity" ? ["id", "entity_type", "name"] as const
-      : ["get", "neighbors", "delete_entity"].includes(request.action) ? ["id"] as const
-      : ["upsert_edge", "delete_edge"].includes(request.action) ? ["from", "to", "edge_type"] as const : [];
-    for (const key of required) if (typeof request[key] !== "string" || !String(request[key]).trim()) throw new UsageError(`Required nonblank field: ${key}`);
+    const { toolInputError } = await import("./tool-contract.js");
+    const inputError = toolInputError(input);
+    if (inputError) throw new UsageError(inputError);
     client = new GraphClient();
     const data = await client.executeData(input, process.cwd(), controller.signal);
     controller.signal.throwIfAborted();
@@ -107,7 +146,10 @@ export async function main(argv: string[]) {
     process.exitCode = interrupted || (error instanceof UsageError ? 2 : 1);
     console.error(json({ error: error instanceof Error ? error.message : String(error) }));
   } finally {
-    await client?.close();
-    process.removeListener("SIGINT", interrupt); process.removeListener("SIGTERM", terminate);
+    try { await client?.close(); }
+    finally {
+      if (interrupted) process.exitCode = interrupted;
+      process.removeListener("SIGINT", interrupt); process.removeListener("SIGTERM", terminate);
+    }
   }
 }

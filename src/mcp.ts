@@ -14,20 +14,39 @@ export async function runMcp() {
     { name: "knowledge_graph", description: toolDescription, inputSchema: JSON.parse(JSON.stringify(toolParameters)) },
     ontologyEditTool,
   ] }));
+  const disconnected = new AbortController();
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const { name, arguments: input } = request.params;
     if (name !== "knowledge_graph" && name !== ontologyEditTool.name) throw new McpError(ErrorCode.InvalidParams, "Unknown tool");
     try {
-      if (name === ontologyEditTool.name) return await executeOntologyEdit(input, extra.signal);
-      return { content: (await client.execute(input, process.cwd(), extra.signal)).content };
+      const signal = AbortSignal.any([extra.signal, disconnected.signal]);
+      signal.throwIfAborted();
+      if (name === ontologyEditTool.name) return await executeOntologyEdit(input, signal);
+      return { content: (await client.execute(input, process.cwd(), signal)).content };
     }
     catch (error) { return { isError: true, content: [{ type: "text", text: boundedText(error instanceof Error ? error.message : String(error)) }] }; }
   });
-  let closing = false;
-  const close = async () => { if (closing) return; closing = true; await client.close(); await server.close(); };
-  server.onclose = () => { void client.close(); };
-  process.once("SIGINT", () => { void close(); });
-  process.once("SIGTERM", () => { void close(); });
-  await server.connect(new StdioServerTransport());
+  let closing: Promise<void> | undefined;
+  const close = () => closing ??= shutdown();
+  const stop = () => { void close().catch(() => { process.exitCode = 1; }); };
+  async function shutdown() {
+    process.stdin.off("end", stop);
+    process.off("SIGINT", stop);
+    process.off("SIGTERM", stop);
+    disconnected.abort();
+    try { await client.close(); }
+    finally { await server.close(); }
+  }
+  server.onclose = stop;
+  process.stdin.once("end", stop);
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+  try {
+    await server.connect(new StdioServerTransport());
+    if (process.stdin.readableEnded) await close();
+  } catch (error) {
+    await close();
+    throw error;
+  }
   return { server, close };
 }

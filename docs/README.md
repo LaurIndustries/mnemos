@@ -19,7 +19,6 @@ it is not proof that the claim is still true.
 | --- | --- |
 | Understand what the graph can store | [The ontology and built-in types](ontology.md) |
 | Ask an agent to extend the schema | [Edit the ontology on explicit request](ontology.md#edit-on-explicit-request) |
-| Preview import from local infrastructure configuration | [Refresh infrastructure facts](refresh.md) |
 | Give two projects separate memory | [Choose a database path](operations.md#storage) |
 | Protect my graph or move it safely | [Back up and restore](operations.md#back-up-and-restore) |
 

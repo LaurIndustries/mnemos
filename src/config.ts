@@ -16,10 +16,12 @@ export interface Ontology {
 const identifier = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const cypherKeywords = new Set(["match", "create", "return", "where", "set", "delete", "merge", "from", "to", "table", "node", "rel", "group", "primary", "key", "call", "with", "as", "order", "by", "limit", "union", "alter", "drop", "and", "or", "not", "null", "true", "false"]);
 const reserved = new Set(["action", "id", "name", "entity_type", "edge_type", "from", "to", "query", "limit", "direction", "attributes", "filters", "created_at", "updated_at", "KGSchema"]);
+const legacyNodeColumnNames = ["kind", "stage", "localPath", "gitlabUrl"];
+const legacyByFoldedName = new Map(legacyNodeColumnNames.map(name => [name.toLowerCase(), name]));
 const fail = (message: string): never => { throw new Error(`Invalid ontology: ${message}`); };
-function object(value: any, keys?: string[]) {
-  if (!value || typeof value !== "object" || Array.isArray(value)) fail("expected mapping");
-  if (keys && Object.keys(value).some((key) => !keys.includes(key))) fail("unknown configuration key");
+function object(value: any, keys?: string[], context = "configuration") {
+  if (!value || typeof value !== "object" || Array.isArray(value)) fail(`${context}: expected mapping`);
+  if (keys && Object.keys(value).some((key) => !keys.includes(key))) fail(`${context}: unknown configuration key`);
 }
 export function validateOntology(value: any): Ontology {
   object(value, ["version", "entities", "relationships", "shared_attributes"]);
@@ -27,15 +29,18 @@ export function validateOntology(value: any): Ontology {
   object(value.entities); object(value.relationships); object(value.shared_attributes);
   if (!Object.keys(value.entities).length) fail("entities required");
   const labels = new Set<string>(); const columns = new Map<string, string>();
-  const attributes = (attrs: any) => {
-    object(attrs);
+  const attributes = (attrs: any, context: string) => {
+    object(attrs, undefined, `${context} attributes`);
     for (const [key, a] of Object.entries(attrs) as [string, Attribute][]) {
       if (!identifier.test(key) || reserved.has(key) || reserved.has(key.toLowerCase()) || cypherKeywords.has(key.toLowerCase())) fail(`unsafe/reserved attribute ${key}`);
-      object(a, ["type", "enum", "maxLength", "required", "immutable", "description"]);
+      object(a, ["type", "enum", "maxLength", "required", "immutable", "description"], `${context}.${key}`);
+      const legacy = legacyByFoldedName.get(key.toLowerCase());
+      if (legacy && legacy !== key) fail(`conflicting column ${key}; use ${legacy}`);
+      if (legacy && a.type !== "string") fail(`${context}.${key} is a legacy string column`);
       if (!["string", "number", "boolean"].includes(a.type)) fail(`unsupported type for ${key}`);
-      if (a.enum && (a.type !== "string" || !Array.isArray(a.enum) || !a.enum.length || a.enum.some(v => typeof v !== "string" || !v) || new Set(a.enum).size !== a.enum.length)) fail(`invalid enum ${key}`);
+      if (a.enum !== undefined && (a.type !== "string" || !Array.isArray(a.enum) || !a.enum.length || a.enum.some(v => typeof v !== "string" || !v || !wellFormed(v)) || new Set(a.enum).size !== a.enum.length)) fail(`invalid enum ${key}`);
       if (a.maxLength !== undefined && (a.type !== "string" || !Number.isInteger(a.maxLength) || a.maxLength < 1 || a.maxLength > 8000)) fail(`invalid maxLength ${key}`);
-      if (a.enum?.some(v => v.length > (a.maxLength ?? 8000))) fail(`enum exceeds maxLength ${key}`);
+      if (a.enum?.some(v => characterCount(v) > (a.maxLength ?? 8000))) fail(`enum exceeds maxLength ${key}`);
       for (const flag of ["required", "immutable"] as const) if (a[flag] !== undefined && typeof a[flag] !== "boolean") fail(`invalid ${flag}`);
       if (a.description !== undefined && typeof a.description !== "string") fail("description must be text");
       const folded = key.toLowerCase(); const signature = JSON.stringify([key, a.type, a.enum ?? null, a.maxLength ?? null]);
@@ -43,34 +48,34 @@ export function validateOntology(value: any): Ontology {
       columns.set(folded, signature);
     }
   };
-  attributes(value.shared_attributes);
+  attributes(value.shared_attributes, "shared_attributes");
   for (const key of ["description", "source"]) if (value.shared_attributes[key]?.type !== "string") fail(`${key} must be a shared string attribute`);
-  for (const attrs of [value.shared_attributes, ...Object.values(value.entities).map((e: any) => e.attributes), ...Object.values(value.relationships).map((e: any) => e.attributes)]) {
-    for (const key of ["kind", "stage", "localPath", "gitlabUrl"]) if (attrs?.[key] && attrs[key].type !== "string") fail(`${key} is a legacy string column`);
-  }
   for (const section of [value.entities, value.relationships]) for (const [name, def] of Object.entries(section) as [string, any][]) {
     if (!identifier.test(name) || name.toLowerCase() === "kgschema" || cypherKeywords.has(name.toLowerCase()) || labels.has(name.toLowerCase())) fail(`unsafe/duplicate label ${name}`);
     labels.add(name.toLowerCase());
-    object(def, section === value.entities ? ["description", "attributes"] : ["description", "attributes", "from", "to"]);
+    object(def, section === value.entities ? ["description", "attributes"] : ["description", "attributes", "from", "to"], name);
     if (typeof def.description !== "string") fail(`description required for ${name}`);
-    attributes(def.attributes);
-    if (Object.keys(def.attributes).some(k => k in value.shared_attributes)) fail("shared attribute redefined");
+    attributes(def.attributes, name);
+    if (Object.keys(def.attributes).some(k => Object.hasOwn(value.shared_attributes, k))) fail("shared attribute redefined");
   }
   for (const rel of Object.values(value.relationships) as any[]) for (const ep of [rel.from, rel.to]) {
     object(ep);
-    const types = Array.isArray(ep.entity_type) ? ep.entity_type : [ep.entity_type];
-    if (!types.length || new Set(types).size !== types.length || types.some((t: string) => !Object.hasOwn(value.entities, t))) fail("unknown/duplicate endpoint type");
+    const types: unknown[] = Array.isArray(ep.entity_type) ? ep.entity_type : [ep.entity_type];
+    if (!types.length || new Set(types).size !== types.length || types.some(t => typeof t !== "string" || !Object.hasOwn(value.entities, t))) fail("unknown/duplicate endpoint type");
     for (const [key, val] of Object.entries(ep)) if (key !== "entity_type") for (const type of types) {
-      const attr = value.entities[type].attributes[key] ?? value.shared_attributes[key];
+      const attr = value.entities[type as string].attributes[key] ?? value.shared_attributes[key];
       if (!attr || !attr.immutable) fail(`endpoint constraint ${key} must reference an immutable attribute`);
       validateValue(val, key, attr);
     }
   }
   return value;
 }
+// With the Unicode flag, matched surrogate code units are unpaired.
+export const wellFormed = (value: string) => !/[\uD800-\uDFFF]/u.test(value);
+export const characterCount = (value: string) => [...value].length;
 export function validateValue(value: unknown, key: string, attr: Attribute) {
   if (typeof value !== attr.type || (typeof value === "number" && !Number.isFinite(value))) throw new Error(`${key} must be ${attr.type}`);
-  if (typeof value === "string" && (value.length > (attr.maxLength ?? 8000) || attr.required && !value.trim())) throw new Error(`Invalid ${key}`);
+  if (typeof value === "string" && (!wellFormed(value) || characterCount(value) > (attr.maxLength ?? 8000) || attr.required && !value.trim())) throw new Error(`Invalid ${key}`);
   if (attr.enum && !attr.enum.includes(value as string)) throw new Error(`Invalid ${key}; expected ${attr.enum.join(" or ")}`);
 }
 export const legacyOntologyPath = fileURLToPath(new URL("./legacy-v5.json", import.meta.url));

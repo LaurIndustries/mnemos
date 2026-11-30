@@ -4,8 +4,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
+import type { Core } from "cytoscape";
+
+declare const cy: Core; // Top-level binding in the loaded explorer script.
 import { SharedGraphStore } from "../src/shared-store.js";
 import { stopService } from "../test/service-helpers.js";
+import { deferred } from "../test/async-helpers.js";
 
 process.env.MNEMOS_PORT = "0";
 process.env.MNEMOS_EXPLORER = "1";
@@ -13,9 +17,9 @@ process.env.MNEMOS_EXPLORER = "1";
 test("browser can search, filter, inspect, traverse, focus, refresh, and resize the graph", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-browser-"));
   const store = new SharedGraphStore(join(dir, "graph.lbug"));
-  const explorer = { url: await store.url() };
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    const explorer = { url: await store.url() };
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
     await store.execute({ action: "upsert_entity", id: "p", entity_type: "Project", name: "Platform" });
     await store.execute({ action: "upsert_entity", id: "live", entity_type: "Repo", kind: "terragrunt", name: "Live infrastructure", localPath: "/work/live" });
@@ -41,6 +45,33 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     assert.equal(await page.locator(".entity").count(), 4);
     await page.locator("#search").fill("vpc");
     assert.equal(await page.locator(".entity").count(), 2); // Match plus its caller.
+    const contextRow = page.locator(".entity.context");
+    const checkContrast = async (state: string) => {
+      const [text, row, panel, opacity] = await contextRow.locator("small").evaluate(small => {
+        const button = getComputedStyle(small.closest("button")!);
+        return [getComputedStyle(small).color, button.backgroundColor,
+          getComputedStyle(small.closest("aside")!).backgroundColor, Number(button.opacity)] as const;
+      });
+      const rgba = (css: string) => css.match(/[\d.]+/g)!.map(Number);
+      const blend = (front: number[], back: number[], alpha = front[3] ?? 1) =>
+        back.slice(0, 3).map((c, i) => front[i]! * alpha + c * (1 - alpha));
+      const rowFill = blend(rgba(row), rgba(panel));
+      const background = blend(rowFill, rgba(panel), opacity);
+      const foreground = blend(blend(rgba(text), rowFill), rgba(panel), opacity);
+      const luminance = (channels: number[]) => channels.map(c => c / 255).map(c => c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4)
+        .reduce((sum, c, i) => sum + c * [.2126, .7152, .0722][i]!, 0);
+      const levels = [luminance(foreground), luminance(background)];
+      const contrast = (Math.max(...levels) + .05) / (Math.min(...levels) + .05);
+      assert.ok(contrast >= 4.5, `${state} context metadata contrast is ${contrast}:1`);
+    };
+    await checkContrast("plain");
+    await contextRow.hover();
+    assert.equal(await contextRow.evaluate(row => row.matches(":hover")), true);
+    await checkContrast("hovered");
+    await contextRow.click();
+    await page.mouse.move(0, 0);
+    assert.equal(await contextRow.evaluate(row => row.matches(".selected:not(:hover)")), true);
+    await checkContrast("selected");
     await page.locator("#context").uncheck();
     assert.equal(await page.locator(".entity").count(), 1);
     await page.locator(".entity").click();
@@ -53,16 +84,36 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     await page.locator("#stage").selectOption("production");
     await page.locator(".entity").click();
     assert.match(await page.locator("#details").innerText(), /Incoming \(1\)/);
-    await page.locator("#details .relation").filter({ hasText: "Live infrastructure" }).click();
+    const panelFocused = () => page.evaluate(() => document.activeElement?.id === "details");
+    await page.keyboard.press("Tab"); // Focus neighborhood
+    await page.keyboard.press("Tab"); // Incoming relation
+    assert.match(await page.locator(":focus").innerText(), /Live infrastructure/);
+    await page.keyboard.press("Enter");
+    assert.equal(await panelFocused(), true);
     assert.match(await page.locator("#details h2").innerText(), /Live infrastructure/);
-    await page.getByRole("button", { name: "Inspect CALLS evidence" }).click();
+    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    assert.equal(await page.locator(":focus").getAttribute("aria-label"), "Inspect CALLS evidence");
+    await page.keyboard.press("Enter");
+    assert.equal(await panelFocused(), true);
     assert.match(await page.locator("#details").innerText(), /terragrunt.hcl:2/);
-    await page.getByRole("button", { name: "From: Live infrastructure" }).click();
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(":focus").innerText(), "From: Live infrastructure");
+    await page.keyboard.press("Enter");
+    assert.equal(await panelFocused(), true);
     assert.equal(await page.locator("#stage").inputValue(), "");
     await page.getByRole("button", { name: "Focus neighborhood" }).click();
     assert.equal(await page.locator(".entity").count(), 4);
     await page.locator("#edge").selectOption("CALLS");
     assert.equal(await page.locator(".entity").count(), 2);
+    await page.locator("#search").fill("VPC");
+    await page.locator("#refresh").click();
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#refresh")?.disabled);
+    assert.equal(await page.locator("#search").inputValue(), "VPC");
+    assert.equal(await page.locator("#edge").inputValue(), "CALLS");
+    assert.equal(await page.locator(".entity").count(), 1);
+    assert.equal(await page.locator("#details h2").innerText(), "Live infrastructure");
+    await page.locator("#search").clear();
+    assert.equal(await page.locator(".entity").count(), 2); // Neighborhood focus survived.
     await page.locator("#schema").click();
     assert.match(await page.locator("#details").innerText(), /Schema v5/);
     assert.match(await page.locator("#details").innerText(), /K8sContext \/ AzureSubscription → Environment/);
@@ -74,6 +125,7 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     }
     await page.locator("#refresh").click();
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("6 total entities"));
+    assert.equal(await page.locator("#details h2").innerText(), "Schema v5");
     for (const type of ["K8sContext", "AzureSubscription"]) {
       await page.locator("#type").selectOption(type);
       assert.equal(await page.locator(".entity").count(), 1);
@@ -96,5 +148,84 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     await stopService(store.path);
     await page.locator("#refresh").click();
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("Cannot refresh"));
+    await page.locator("#search").fill("production");
+    assert.match(await page.locator("#status").innerText(), /Cannot refresh/);
+    assert.equal(await page.locator("#status.error").count(), 1);
+  } finally { await browser?.close(); await store.close(); await stopService(store.path); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("rendered canvas taps inspect a directed edge and node; refresh tracks evidence without a node selection", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-canvas-"));
+  const store = new SharedGraphStore(join(dir, "graph.lbug"));
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  try {
+    const url = await store.url();
+    await store.execute({ action: "upsert_entity", id: "p", entity_type: "Project", name: "Project" });
+    await store.execute({ action: "upsert_entity", id: "r", entity_type: "Repo", name: "Repo", kind: "generic" });
+    const edge = { action: "upsert_edge", from: "p", to: "r", edge_type: "HAS_REPO", source: "original evidence" } as const;
+    await store.execute(edge);
+    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(url);
+    await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("2 total entities"));
+    const graph = await page.locator("#graph").boundingBox();
+    assert.ok(graph);
+    const point = await page.evaluate(() => {
+      cy.nodes('[entityId = "p"]').positions({ x: 0, y: 0 });
+      cy.nodes('[entityId = "r"]').positions({ x: 300, y: 0 });
+      cy.fit(undefined, 50);
+      return cy.edges().first().renderedMidpoint();
+    });
+    await page.mouse.click(graph.x + point.x, graph.y + point.y);
+    assert.equal(await page.locator("#details h2").innerText(), "HAS_REPO");
+    assert.match(await page.locator("#details").innerText(), /From: Project\s+To: Repo/);
+    assert.equal(await page.locator(".entity.selected").count(), 0);
+    const selectedEdges = () => page.evaluate(() => cy.edges(":selected").map(e => JSON.parse(e.data("relationshipKey"))));
+    assert.deepEqual(await selectedEdges(), [["p", "HAS_REPO", "r"]]);
+    assert.equal(await page.evaluate(() => document.activeElement?.id === "details"), false);
+
+    const refresh = async () => {
+      await page.locator("#refresh").click();
+      await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#refresh")?.disabled);
+    };
+    await store.execute({ action: "upsert_entity", id: "a", entity_type: "Project", name: "Another project" });
+    await store.execute({ ...edge, from: "a", source: "different relationship before p" });
+    await store.execute({ ...edge, source: "updated evidence" });
+    const release = deferred<void>();
+    const requested = deferred<void>();
+    await page.route("**/api/graph", async route => {
+      requested.resolve();
+      await release.promise;
+      await route.continue();
+    }, { times: 1 });
+    await page.locator("#details .relation").filter({ hasText: "To: Repo" }).focus();
+    await page.locator("#refresh").evaluate(button => (button as HTMLButtonElement).click());
+    try {
+      await requested.promise;
+      await page.locator("#search").evaluate(input => input.dispatchEvent(new Event("input")));
+      assert.match(await page.locator("#status").innerText(), /Reading local graph/);
+    } finally { release.resolve(); }
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#refresh")?.disabled);
+    assert.equal(await page.locator(":focus").innerText(), "To: Repo");
+    assert.deepEqual(await selectedEdges(), [["p", "HAS_REPO", "r"]]);
+    assert.match(await page.locator("#details").innerText(), /updated evidence/);
+    assert.doesNotMatch(await page.locator("#details").innerText(), /different relationship/);
+    await store.execute({ action: "delete_edge", from: "p", to: "r", edge_type: "HAS_REPO" });
+    await refresh();
+    assert.match(await page.locator("#details").innerText(), /relationship is no longer present/);
+    assert.deepEqual(await selectedEdges(), []);
+    await page.locator(".entity").filter({ hasText: "Another project" }).click();
+    await page.getByRole("button", { name: "Inspect HAS_REPO evidence" }).click();
+    await page.route("**/api/graph", async route => {
+      const response = await route.fetch();
+      const graph = await response.json();
+      await route.fulfill({ response, json: { ...graph, edges: [], truncated: true } });
+    }, { times: 1 });
+    await refresh();
+    assert.match(await page.locator("#details").innerText(), /relationship is not in the refreshed snapshot/);
+    assert.deepEqual(await selectedEdges(), []);
+    const node = await page.evaluate(() => cy.nodes('[entityId = "r"]')[0]!.renderedPosition());
+    await page.mouse.click(graph.x + node.x, graph.y + node.y);
+    assert.equal(await page.locator("#details h2").innerText(), "Repo");
   } finally { await browser?.close(); await store.close(); await stopService(store.path); await rm(dir, { recursive: true, force: true }); }
 });

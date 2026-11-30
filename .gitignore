@@ -19,18 +19,20 @@ tmp/
 .npmrc
 /.pi/
 
-# Local graph data and scan configuration
+# Local graph data and ontology settings
 *.lbug
 *.lbug.*
 *.service.json
 *.service-start.lock/
-*.refresh-state.json
-refresh-state.json
-refresh.config.json
 ontology.local.yaml
 ontology.local.yml
 *.mnemos-edit.lock/
 .mnemos-ontology-*/
+
+# Keep private files left by older versions of the infrastructure scanner ignored
+*.refresh-state.json
+refresh-state.json
+refresh.config.json
 refresh-reports/
 
 # OS/editor artifacts

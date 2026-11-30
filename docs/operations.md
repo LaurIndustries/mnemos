@@ -34,7 +34,7 @@ a database must agree on the ontology, port, and explorer settings.
 | `MNEMOS_PORT` | `7450` | Change the loopback port. `0` requests an ephemeral port. |
 | `MNEMOS_EXPLORER` | Off | Set to `1` to serve the unauthenticated, read-only explorer. |
 | `MNEMOS_NODE` | Host Node executable, or `node` on `PATH` under Bun | Select the Node executable that runs the database owner. |
-| `PI_CODING_AGENT_DIR` | `~/.pi/agent` | Change the root for the default database and refresh configuration in every host, even without Pi installed. |
+| `PI_CODING_AGENT_DIR` | `~/.pi/agent` | Change the root for the default database in every host, even without Pi installed. |
 
 Mnemos uses one database owner per canonical file path. Different clients of
 that file share one writer queue; symlink aliases do not create a second owner.
@@ -70,10 +70,23 @@ or sensitive file contents. New storage directories are requested with mode
 
 ## Graph explorer
 
-On a trusted machine, start your clients with `MNEMOS_EXPLORER=1`,
-then open `http://127.0.0.1:7450/` with the default port. In interactive Pi,
-`/kg` opens the explorer and `/kg url` prints its actual address without launching
-a browser. Print, JSON, and RPC modes do not launch desktop applications.
+On a trusted machine with Mnemos 0.5.0 or later, run
+[`knowledge-graph explorer`](cli.md#start-the-browser-explorer) to opt in,
+start the owner if needed, and open the browser. Add `--url` to print the address without launching a browser.
+
+In Pi, `/kg` explicitly opts in and opens the explorer;
+`/kg url` opts in and prints the address without launching a browser. `/kg schema`
+does neither. Pi's print, JSON, and RPC modes never launch a desktop app.
+
+The owner stays opted in until you stop it, even after the CLI exits or Pi
+shuts down. Neither command changes your environment or account settings.
+Use `MNEMOS_EXPLORER=1` on subsequent clients, including CLI invocations,
+or stop the owner and start it with the explorer off. In a new Pi session,
+`/kg` or `/kg url` can opt that session in again. If a private owner is already
+running, an explorer command refuses to replace it; stop it before opting in.
+
+With version 0.4.0, set `MNEMOS_EXPLORER=1` before the owner starts, then open
+`http://127.0.0.1:7450/` with the default port or run `/kg` in Pi.
 
 **Anyone on the local machine can read the graph while the explorer is on.**
 It has no login and no write controls. Don't expose it publicly or enable it
@@ -100,13 +113,13 @@ SSH port forward rather than opening the service to the network.
 ## Shared service lifecycle and safety
 
 The first operation that needs data starts the detached Node owner. Schema
-inspection alone does not start it. With the explorer enabled, starting Pi or
-opening `/kg` can also start the owner. Closing a session closes only that client;
+inspection alone does not start it. Starting the explorer from the CLI or
+starting an opted-in Pi session can also start the owner. Closing a session closes only that client;
 the owner stays up without an idle timeout or automatic indexing.
 
 To stop an owner deliberately:
 
-1. Coordinate with other clients and scheduled refresh jobs so they stop making
+1. Coordinate with other clients so they stop making
    requests. Stop new sessions from starting the same owner during maintenance.
 2. Locate `<database>.service.json` beside the database. Verify that its `pid`
    belongs to the expected Mnemos owner. Don't print or share the descriptor:
@@ -127,7 +140,7 @@ ports, switching explorer settings, or applying an ontology upgrade.
    agent session is not enough.
 2. Copy the database and its LadybugDB companion files, including the adjacent
    `<database>.ontology.json` compatibility manifest. Preserve the matching
-   ontology YAML and, if you use refresh, its ownership state. Do not copy
+   ontology YAML. Do not copy
    `.service.json` or `.service-start.lock` artifacts.
 3. Restore into a separate path first and verify it with the matching ontology.
    Use a separate port (or `0`) while testing the restore. Never modify the

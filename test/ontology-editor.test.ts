@@ -7,6 +7,8 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { stringify } from "yaml";
 import extension from "../src/index.js";
 import { defaultOntologyPath, parseOntology } from "../src/config.js";
+import { SharedGraphStore } from "../src/shared-store.js";
+import { stopService } from "./service-helpers.js";
 import { executeOntologyEdit, ontologyEditTool } from "../src/ontology-editor.js";
 
 test("shared ontology editor changes only the configured YAML, without a UI", async t => {
@@ -67,6 +69,21 @@ test("shared ontology editor changes only the configured YAML, without a UI", as
       delete incompatible.relationships.IN_ENVIRONMENT;
       await assert.rejects(apply(snapshot.base_sha256, stringify(incompatible)), /Incompatible ontology/);
       await assert.rejects(apply(snapshot.base_sha256, "version: ["), /Invalid ontology/);
+      for (const invalid of [false, 0, "", null]) {
+        const candidate = structuredClone(parseOntology(base));
+        (candidate.entities.Repo.attributes.kind as any).enum = invalid;
+        await assert.rejects(apply(snapshot.base_sha256, stringify(candidate)), /Invalid ontology: invalid enum kind/);
+      }
+      for (const [section, name] of [["entities", "Project"], ["relationships", "HAS_REPO"]] as const) {
+        const candidate = structuredClone(parseOntology(base));
+        (candidate[section] as any)[name] = null;
+        await assert.rejects(apply(snapshot.base_sha256, stringify(candidate)), new RegExp(`Invalid ontology: ${name}: expected mapping`));
+      }
+      const nested = structuredClone(parseOntology(base));
+      await assert.rejects(apply(snapshot.base_sha256, stringify({
+        ...nested, relationships: { ...nested.relationships, HAS_REPO: { ...nested.relationships.HAS_REPO, from: { entity_type: [["Project"]] } } },
+      })), /unknown\/duplicate endpoint type/);
+      assert.equal(await readFile(path, "utf8"), base);
       await assert.rejects(apply(snapshot.base_sha256, change, AbortSignal.abort()), /abort/i);
       assert.equal(data(await apply(snapshot.base_sha256, base)).applied, false);
       assert.equal(await readFile(path, "utf8"), base);
@@ -90,5 +107,41 @@ test("shared ontology editor changes only the configured YAML, without a UI", as
     if (priorDb === undefined) delete process.env.MNEMOS_DB;
     else process.env.MNEMOS_DB = priorDb;
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("editor can apply keyword-like identifiers that a fresh native owner can use", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-editor-native-"));
+  const path = join(dir, "ontology.yaml"), db = join(dir, "graph.lbug");
+  const previous = { ontology: process.env.MNEMOS_ONTOLOGY, db: process.env.MNEMOS_DB, port: process.env.MNEMOS_PORT };
+  let graph: SharedGraphStore | undefined;
+  try {
+    process.env.MNEMOS_ONTOLOGY = path; process.env.MNEMOS_DB = db; process.env.MNEMOS_PORT = "0";
+    const base = await readFile(defaultOntologyPath, "utf8");
+    await writeFile(path, base);
+    const inspect = await executeOntologyEdit({ action: "inspect" });
+    const config = structuredClone(parseOntology(base));
+    config.entities.Case = { description: "A case", attributes: { Then: { type: "string" } } };
+    config.relationships.When = { description: "A connection", from: { entity_type: "Case" }, to: { entity_type: "Case" }, attributes: { Else: { type: "string" } } };
+    const applied = await executeOntologyEdit({ action: "apply", yaml: stringify(config), base_sha256: JSON.parse(inspect.content[0]!.text).base_sha256 });
+    assert.equal(JSON.parse(applied.content[0]!.text).applied, true);
+    graph = new SharedGraphStore(db, path);
+    await graph.execute({ action: "upsert_entity", entity_type: "Case", id: "from", name: "From", attributes: { Then: "first" } });
+    await graph.execute({ action: "upsert_entity", entity_type: "Case", id: "to", name: "To", attributes: { Then: "second" } });
+    await graph.execute({ action: "upsert_edge", edge_type: "When", from: "from", to: "to", attributes: { Else: "evidence" } });
+    const result = await graph.execute({ action: "search", entity_type: "Case", filters: { Then: "second" } }) as any;
+    assert.equal(result.entities[0].id, "to");
+    const neighbors = await graph.execute({ action: "neighbors", id: "from", edge_type: "When" }) as any;
+    assert.equal(neighbors.edges[0].neighbor_Then, "second");
+    assert.equal(neighbors.edges[0].Else, "evidence");
+    await graph.execute({ action: "delete_edge", edge_type: "When", from: "from", to: "to" });
+    assert.deepEqual((await graph.snapshot()).edges, []);
+    await graph.execute({ action: "delete_entity", id: "from" });
+    await assert.rejects(graph.execute({ action: "get", id: "from" }), /not found/);
+  } finally {
+    for (const [env, value] of [["MNEMOS_ONTOLOGY", previous.ontology], ["MNEMOS_DB", previous.db], ["MNEMOS_PORT", previous.port]] as const) {
+      if (value === undefined) delete process.env[env]; else process.env[env] = value;
+    }
+    await graph?.close(); await stopService(db); await rm(dir, { recursive: true, force: true });
   }
 });

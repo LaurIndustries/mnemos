@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { get } from "node:http";
 import lbug, { type QueryResult } from "@ladybugdb/core";
 import { startExplorer } from "../src/explorer.js";
-import { GraphStore } from "../src/store.js";
+import { GraphStore, type GraphSnapshot } from "../src/store.js";
 
 test("explorer serves local assets and bounded graph data, without mutation or cross-origin access", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-explorer-"));
@@ -98,6 +98,25 @@ test("large snapshots disclose truncation and respect the entity cap", async () 
     assert.equal(snapshot.nodes.length, 1000);
     assert.equal(snapshot.truncated, true);
   } finally { await graph.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("serialization failures return a clean 500 and the next snapshot succeeds", async () => {
+  let calls = 0;
+  const explorer = await startExplorer(async () => ({
+    toJSON() {
+      if (++calls === 1) throw new Error("Cannot serialize snapshot");
+      return { totalNodes: 0, totalEdges: 0 };
+    },
+  }) as unknown as GraphSnapshot);
+  try {
+    const api = new URL("api/graph", explorer.url);
+    const failed = await fetch(api);
+    assert.equal(failed.status, 500);
+    assert.equal(await failed.text(), "Cannot serialize snapshot");
+    const succeeded = await fetch(api);
+    assert.equal(succeeded.status, 200);
+    assert.deepEqual(await succeeded.json(), { totalNodes: 0, totalEdges: 0 });
+  } finally { await explorer.close(); }
 });
 
 test("empty graphs have a valid explorer snapshot", async () => {

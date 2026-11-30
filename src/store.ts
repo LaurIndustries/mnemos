@@ -33,8 +33,6 @@ export interface GraphEdge {
   created_at: string;
   updated_at: string;
 }
-export type GraphState = Entity | GraphEdge | null;
-export interface ConditionalResult { applied: boolean; state: GraphState; reason?: string }
 export interface GraphSnapshot {
   database: string;
   nodes: Entity[];
@@ -46,14 +44,16 @@ export interface GraphSnapshot {
 }
 
 const baseColumns: Record<string, Attribute> = { id: {type: "string"}, name: {type: "string"}, created_at: {type: "string"}, updated_at: {type: "string"}, kind: {type: "string"}, stage: {type: "string"}, localPath: {type: "string"}, gitlabUrl: {type: "string"} };
-const entityColumns = (alias: string, config: Ontology) => `label(${alias}) AS entity_type, ` + Object.keys({...baseColumns, ...columns(config)}).map(k => `${alias}.${k} AS ${k}`).join(", ");
+const ident = (name: string) => `\`${name.replaceAll("`", "``")}\``;
+const entityColumns = (alias: string, config: Ontology) => `label(${alias}) AS entity_type, ` + Object.keys({...baseColumns, ...columns(config)}).map(k => `${alias}.${ident(k)} AS ${ident(k)}`).join(", ");
 
 /** One queued native connection in the shared owner. Handles open on the first operation. */
 export class GraphStore {
   readonly path: string;
   private db?: InstanceType<typeof lbug.Database>;
   private conn?: InstanceType<typeof lbug.Connection>;
-  private tail: Promise<unknown> = Promise.resolve();
+  private readonly waiting = new Set<() => Promise<void>>();
+  private running = false;
   private closed = false;
 
   readonly ontology: Ontology;
@@ -79,14 +79,45 @@ export class GraphStore {
       validateValue(value, key, defs[key]);
       if (existing && defs[key].immutable && existing[key] !== value) throw new Error(`${key} cannot change`);
     }
-    for (const [key, a] of Object.entries(defs)) if (a.required && values[key] === undefined && existing?.[key] == null) throw new Error(key === "kind" ? "Unknown repo kind: required on creation" : `${key} required on creation`);
+    for (const [key, a] of Object.entries(defs)) if (a.required &&
+        !(Object.hasOwn(values, key) && values[key] !== undefined) &&
+        !(existing && Object.hasOwn(existing, key) && existing[key] != null)) throw new Error(key === "kind" ? "Unknown repo kind: required on creation" : `${key} required on creation`);
     return values;
   }
 
-  private queue<T>(fn: () => Promise<T>): Promise<T> {
-    const next = this.tail.then(fn);
-    this.tail = next.catch(() => undefined);
-    return next;
+  private queue<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    if (signal?.aborted) return Promise.reject(signal.reason);
+    return new Promise<T>((resolve, reject) => {
+      const run = async () => {
+        signal?.removeEventListener("abort", abort);
+        try {
+          signal?.throwIfAborted();
+          resolve(await fn());
+        } catch (error) { reject(error); }
+      };
+      const abort = () => {
+        this.waiting.delete(run);
+        reject(signal?.reason);
+      };
+      this.waiting.add(run);
+      signal?.addEventListener("abort", abort, { once: true });
+      if (!this.running) {
+        this.running = true;
+        void this.drain();
+      }
+    });
+  }
+
+  private async drain() {
+    // Defer dispatch so an immediate abort can still remove the first job.
+    await Promise.resolve();
+    while (this.waiting.size) {
+      const run = this.waiting.values().next().value!;
+      this.waiting.delete(run);
+      // Dispatched native work retains its slot until it settles.
+      await run();
+    }
+    this.running = false;
   }
 
   private async rows(query: string, params?: Record<string, LbugValue>) {
@@ -109,12 +140,9 @@ export class GraphStore {
       this.conn = new lbug.Connection(this.db, 2);
       await this.conn.init();
       this.conn.setQueryTimeout(5_000);
-      const tables = await this.rows("CALL show_tables() RETURN name");
-      const allowedNames = new Set([...Object.keys(this.ontology.entities), ...Object.keys(this.ontology.relationships)]);
-      if (tables.some(t => !allowedNames.has(String(t.name)))) throw new Error("Incompatible knowledge graph schema: unknown tables");
+      const tables = await this.rows("CALL show_tables() RETURN name, type");
       const types = Object.keys(this.ontology.entities);
       const rules = edgeRules(this.ontology);
-      const allowedTables: readonly string[] = [...types, ...Object.keys(rules)];
       let prior: Ontology;
       let manifested = true;
       try { prior = JSON.parse(await readFile(`${this.path}.ontology.json`, "utf8")); }
@@ -125,35 +153,38 @@ export class GraphStore {
       if (tables.length) assertCompatible(prior, this.ontology);
       const nodeCols = {...baseColumns, ...columns(this.ontology)};
       const edgeCols: Record<string, Attribute> = {created_at: {type: "string"} as Attribute, updated_at: {type: "string"} as Attribute, ...columns(this.ontology, true)};
-      // Validate every existing column before any DDL. Unmanifested custom schemas are not adopted.
+      const existingModel = manifested ? this.ontology : prior;
+      const existingRules = edgeRules(existingModel);
+      // A missing manifest authorizes only tables from the historical baseline.
       for (const table of tables) {
         const name = String(table.name);
-        const expected = manifested ? (Object.hasOwn(this.ontology.entities, name) ? nodeCols : edgeCols) : (Object.hasOwn(prior.entities, name) ? {...baseColumns, ...columns(prior)} : {created_at: {type: "string"} as Attribute, updated_at: {type: "string"} as Attribute, ...columns(prior, true)});
+        const isNode = Object.hasOwn(existingModel.entities, name);
+        if (!isNode && !Object.hasOwn(existingRules, name)) throw new Error(`Incompatible knowledge graph schema: unknown table ${name}`);
+        if (table.type !== (isNode ? "NODE" : "REL")) throw new Error(`Incompatible knowledge graph schema: table kind ${name}`);
+        const expected: Record<string, Attribute> = isNode ? { ...baseColumns, ...columns(existingModel) }
+          : { created_at: {type: "string"} as Attribute, updated_at: {type: "string"} as Attribute, ...columns(existingModel, true) };
         const info = await this.rows(`CALL table_info('${name}') RETURN *`);
         for (const col of info) if (!expected[String(col.name)] || sqlType(expected[String(col.name)]) !== col.type) throw new Error(`Incompatible knowledge graph schema: column ${name}.${col.name}`);
-        if (Object.hasOwn(this.ontology.entities, name)) {
+        if (isNode) {
           if (!["id", "name", "description", "source", "created_at", "updated_at"].every(k => info.some(c => c.name === k))) throw new Error(`Incompatible knowledge graph schema: missing core columns ${name}`);
           if (!info.some(c => c.name === 'id' && c['primary key'] === true)) throw new Error(`Incompatible knowledge graph schema: primary key ${name}`);
         } else {
           const actual = (await this.rows(`CALL show_connection('${name}') RETURN *`)).map(c => `${c['source table name']}->${c['destination table name']}`).sort();
-          const expectedPairs = rules[name]?.map(([a,b]) => `${a}->${b}`).sort();
+          const expectedPairs = existingRules[name]?.map(([a,b]) => `${a}->${b}`).sort();
           if (!isDeepStrictEqual(actual, expectedPairs)) throw new Error(`Incompatible knowledge graph schema: endpoints ${name}`);
         }
-      }
-      if (tables.some((table) => !allowedTables.includes(String(table.name)))) {
-        throw new Error("Incompatible knowledge graph schema. Keep the existing database as a backup and select a fresh path with MNEMOS_DB; only additive migration of the repo-level schema is supported.");
       }
       await this.rows("BEGIN TRANSACTION");
       try {
         for (const type of types) {
-          await this.rows(`CREATE NODE TABLE IF NOT EXISTS ${type}(${Object.entries(nodeCols).map(([k,a]) => `${k} ${sqlType(a)}`).join(", ")}, PRIMARY KEY(id))`);
+          await this.rows(`CREATE NODE TABLE IF NOT EXISTS ${ident(type)}(${Object.entries(nodeCols).map(([k,a]) => `${ident(k)} ${sqlType(a)}`).join(", ")}, PRIMARY KEY(id))`);
           const existing = await this.rows(`CALL table_info('${type}') RETURN name`);
-          for (const [key, a] of Object.entries(nodeCols)) if (!existing.some(c => c.name === key)) await this.rows(`ALTER TABLE ${type} ADD ${key} ${sqlType(a)}`);
+          for (const [key, a] of Object.entries(nodeCols)) if (!existing.some(c => c.name === key)) await this.rows(`ALTER TABLE ${ident(type)} ADD ${ident(key)} ${sqlType(a)}`);
         }
         for (const [edge, pairs] of Object.entries(rules)) {
-          await this.rows(`CREATE REL TABLE GROUP IF NOT EXISTS ${edge}(${pairs.map(([from,to]) => `FROM ${from} TO ${to}`).join(", ")}, ${Object.entries(edgeCols).map(([k,a]) => `${k} ${sqlType(a)}`).join(", ")})`);
+          await this.rows(`CREATE REL TABLE GROUP IF NOT EXISTS ${ident(edge)}(${pairs.map(([from,to]) => `FROM ${ident(from)} TO ${ident(to)}`).join(", ")}, ${Object.entries(edgeCols).map(([k,a]) => `${ident(k)} ${sqlType(a)}`).join(", ")})`);
           const existing = await this.rows(`CALL table_info('${edge}') RETURN name`);
-          for (const [key, a] of Object.entries(edgeCols)) if (!existing.some(c => c.name === key)) await this.rows(`ALTER TABLE ${edge} ADD ${key} ${sqlType(a)}`);
+          for (const [key, a] of Object.entries(edgeCols)) if (!existing.some(c => c.name === key)) await this.rows(`ALTER TABLE ${ident(edge)} ADD ${ident(key)} ${sqlType(a)}`);
         }
         await this.rows("COMMIT");
         const manifest = `${this.path}.ontology.json`;
@@ -183,21 +214,28 @@ export class GraphStore {
   }
 
   /** Read-only, bounded browser snapshot. Uses the same queue/connection as model tools. */
-  snapshot(): Promise<GraphSnapshot> {
+  snapshot(signal?: AbortSignal): Promise<GraphSnapshot> {
     if (this.closed) return Promise.reject(new Error("Knowledge graph is closed"));
     return this.queue(async () => {
+      signal?.throwIfAborted();
       await this.open();
+      signal?.throwIfAborted();
+      const hasEdges = Object.keys(this.ontology.relationships).length > 0;
       const totalNodes = Number((await this.rows("MATCH (n) RETURN count(*) AS count"))[0]!.count);
-      const totalEdges = Number((await this.rows("MATCH ()-[r]->() RETURN count(*) AS count"))[0]!.count);
+      signal?.throwIfAborted();
+      const totalEdges = hasEdges ? Number((await this.rows("MATCH ()-[r]->() RETURN count(*) AS count"))[0]!.count) : 0;
+      signal?.throwIfAborted();
       const nodes = await this.rows(`MATCH (n) RETURN ${entityColumns("n", this.ontology)} ORDER BY id LIMIT 1000`) as unknown as Entity[];
-      const edges = nodes.length ? await this.rows(`MATCH (a)-[r]->(b)
+      signal?.throwIfAborted();
+      const edges = hasEdges && nodes.length ? await this.rows(`MATCH (a)-[r]->(b)
         WHERE a.id IN $ids AND b.id IN $ids
         RETURN a.id AS from, b.id AS to, label(r) AS edge_type,
           ${this.edgeColumns()}
         ORDER BY from, edge_type, to LIMIT 4000`, { ids: nodes.map((node) => node.id) }) as unknown as GraphEdge[] : [];
+      signal?.throwIfAborted();
       return { database: this.path, nodes, edges, totalNodes, totalEdges,
         truncated: nodes.length < totalNodes || edges.length < totalEdges, schema: renderedSchema(this.ontology) };
-    });
+    }, signal);
   }
 
   private async entity(id: string): Promise<Entity> {
@@ -230,61 +268,10 @@ export class GraphStore {
     });
   }
 
-  /** Refresh-only compare-and-write: checks and mutation share one queue entry/transaction. */
-  executeConditional(input: GraphInput, expected: GraphState, signal?: AbortSignal): Promise<ConditionalResult> {
-    if (this.closed) return Promise.reject(new Error("Knowledge graph is closed"));
-    return this.queue(async () => {
-      signal?.throwIfAborted();
-      if (!["upsert_entity", "upsert_edge", "delete_entity", "delete_edge"].includes(input.action)) throw new Error("Refresh supports mutations only");
-      if (expected !== null && (!expected || typeof expected !== "object" || Array.isArray(expected))) throw new Error("Refresh requires an explicit expected state or null");
-      await this.open();
-      await this.rows("BEGIN TRANSACTION");
-      try {
-        const state = await this.mutationState(input);
-        if (!isDeepStrictEqual(state, expected)) {
-          await this.rows("ROLLBACK");
-          return { applied: false, state, reason: "Fact changed since inventory" };
-        }
-        if (input.action === "delete_entity") {
-          const edges = await this.rows("MATCH (n)-[r]-() WHERE n.id = $id RETURN count(r) AS count", { id: text(input.id, "id") });
-          if (Number(edges[0]!.count) > 0) {
-            await this.rows("ROLLBACK");
-            return { applied: false, state, reason: "Entity still has relationships; refusing detach deletion" };
-          }
-        }
-        await this.dispatch(input);
-        const updated = await this.mutationState(input);
-        signal?.throwIfAborted();
-        await this.rows("COMMIT");
-        return { applied: true, state: updated };
-      } catch (error) {
-        await this.rows("ROLLBACK").catch(() => undefined);
-        throw error;
-      }
-    });
-  }
-
-  private async mutationState(input: GraphInput): Promise<GraphState> {
-    if (input.action.endsWith("entity")) {
-      const rows = await this.rows(`MATCH (n) WHERE n.id = $id RETURN ${entityColumns("n", this.ontology)} LIMIT 2`, { id: text(input.id, "id") });
-      if (rows.length > 1) throw new Error("Duplicate entity ID");
-      return (rows[0] as unknown as Entity) ?? null;
-    }
-    this.assertEdge(input.edge_type);
-    const from = await this.entity(text(input.from, "from"));
-    const to = await this.entity(text(input.to, "to"));
-    this.endpoints(input.edge_type!, from, to);
-    const rows = await this.rows(`MATCH (a:${from.entity_type})-[r:${input.edge_type}]->(b:${to.entity_type})
-      WHERE a.id = $from AND b.id = $to RETURN a.id AS from, b.id AS to, label(r) AS edge_type,
-        ${this.edgeColumns()} LIMIT 2`, { from: from.id, to: to.id });
-    if (rows.length > 1) throw new Error("Duplicate relationship");
-    return (rows[0] as unknown as GraphEdge) ?? null;
-  }
-
-  private edgeColumns() { return Object.keys({...columns(this.ontology, true), created_at: {}, updated_at: {}}).map(k => `r.${k} AS ${k}`).join(", "); }
+  private edgeColumns() { return Object.keys({...columns(this.ontology, true), created_at: {}, updated_at: {}}).map(k => `r.${ident(k)} AS ${ident(k)}`).join(", "); }
 
   private async edgeState(edge: string, from: Entity, to: Entity) {
-    return (await this.rows(`MATCH (a:${from.entity_type})-[r:${edge}]->(b:${to.entity_type}) WHERE a.id = $from AND b.id = $to RETURN ${this.edgeColumns()} LIMIT 2`, {from: from.id, to: to.id}))[0] ?? null;
+    return (await this.rows(`MATCH (a:${ident(from.entity_type)})-[r:${ident(edge)}]->(b:${ident(to.entity_type)}) WHERE a.id = $from AND b.id = $to RETURN ${this.edgeColumns()} LIMIT 2`, {from: from.id, to: to.id}))[0] ?? null;
   }
 
   private async dispatch(p: GraphInput): Promise<unknown> {
@@ -301,9 +288,9 @@ export class GraphStore {
         if (existing.length > 1 || existing.some(n => n.entity_type !== p.entity_type)) throw new Error("Entity IDs are globally unique; entity_type cannot change");
         const defs = {...this.ontology.shared_attributes, ...this.ontology.entities[p.entity_type!].attributes};
         const values = this.values(p, defs, existing[0]);
-        const defaults = Object.entries(defs).filter(([,a]) => a.type === "string" && !a.enum && !a.required).map(([k]) => `n.${k} = ''`);
-        await this.rows(`MERGE (n:${p.entity_type} {id: $id}) ON CREATE SET n.created_at = $now${defaults.length ? ", " + defaults.join(", ") : ""}
-          SET n.name = $name, n.updated_at = $now${Object.keys(values).map(k => `, n.${k} = $v_${k}`).join("")}`,
+        const defaults = Object.entries(defs).filter(([,a]) => a.type === "string" && !a.enum && !a.required).map(([k]) => `n.${ident(k)} = ''`);
+        await this.rows(`MERGE (n:${ident(p.entity_type!)} {id: $id}) ON CREATE SET n.created_at = $now${defaults.length ? ", " + defaults.join(", ") : ""}
+          SET n.name = $name, n.updated_at = $now${Object.keys(values).map(k => `, n.${ident(k)} = $v_${k}`).join("")}`,
           {id, name, now: new Date().toISOString(), ...Object.fromEntries(Object.entries(values).map(([k,v]) => [`v_${k}`,v]))});
         return this.entity(id);
       }
@@ -316,17 +303,19 @@ export class GraphStore {
           if (!Object.hasOwn(defs, key)) throw new Error(`Unknown filter ${key}`);
           if (key === "kind" && defs[key].enum && !defs[key].enum.includes(value as string)) throw new Error(`Unknown repo kind: ${value}`);
           if (key === "stage" && defs[key].enum && !defs[key].enum.includes(value as string)) throw new Error(`Unknown environment stage: ${value}`);
-          validateValue(value, key, defs[key]);
+          // Column definitions agree on scalar constraints; required is a
+          // per-type write rule, not a constraint on exact-match queries.
+          validateValue(value, key, { ...defs[key], required: false });
         }
         const query = optionalText(p.query, "query", 512) ?? "";
         const filters: string[] = [];
         const params: Record<string, LbugValue> = {};
         if (query) {
-          filters.push("(" + Object.entries({...baseColumns, ...defs}).filter(([,a]) => a.type === "string").map(([k]) => `lower(n.${k}) CONTAINS $query`).join(" OR ") + ")");
+          filters.push("(" + Object.entries({...baseColumns, ...defs}).filter(([,a]) => a.type === "string").map(([k]) => `lower(n.${ident(k)}) CONTAINS $query`).join(" OR ") + ")");
           params.query = query.toLowerCase();
         }
-        for (const [key,value] of Object.entries(selected)) { filters.push(`n.${key} = $f_${key}`); params[`f_${key}`] = value; }
-        return { entities: await this.rows(`MATCH (n${p.entity_type ? `:${p.entity_type}` : ""})
+        for (const [key,value] of Object.entries(selected)) { filters.push(`n.${ident(key)} = $f_${key}`); params[`f_${key}`] = value; }
+        return { entities: await this.rows(`MATCH (n${p.entity_type ? `:${ident(p.entity_type!)}` : ""})
           ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
           RETURN ${entityColumns("n", this.ontology)} ORDER BY id LIMIT ${limit}`,
         filters.length ? params : undefined), limit };
@@ -336,19 +325,29 @@ export class GraphStore {
         const direction = p.direction ?? "both";
         if (!["in", "out", "both"].includes(direction)) throw new Error("direction must be in, out, or both");
         if (p.edge_type !== undefined) this.assertEdge(p.edge_type);
-        const rel = `[r${p.edge_type ? `:${p.edge_type}` : ""}]`;
+        if (!Object.keys(this.ontology.relationships).length) return { entity: node, edges: [], limit };
+        const rel = `[r${p.edge_type ? `:${ident(p.edge_type)}` : ""}]`;
         const where = direction === "in" ? "b.id = $id" : direction === "out" ? "a.id = $id" : "a.id = $id OR b.id = $id";
-        const edges = await this.rows(`MATCH (a)-${rel}->(b) WHERE ${where}
-          RETURN CASE WHEN a.id = $id THEN b.id ELSE a.id END AS neighbor_id,
-            CASE WHEN a.id = $id THEN label(b) ELSE label(a) END AS neighbor_type,
-            CASE WHEN a.id = $id THEN b.name ELSE a.name END AS neighbor_name,
-            CASE WHEN a.id = $id THEN b.kind ELSE a.kind END AS neighbor_kind,
-            CASE WHEN a.id = $id THEN b.stage ELSE a.stage END AS neighbor_stage,
-            CASE WHEN a.id = $id THEN b.localPath ELSE a.localPath END AS neighbor_localPath,
-            CASE WHEN a.id = $id THEN b.gitlabUrl ELSE a.gitlabUrl END AS neighbor_gitlabUrl,
+        const neighborKeys = [...new Set(["id", "name", "kind", "stage", "localPath", "gitlabUrl", ...Object.keys(columns(this.ontology))])];
+        const edgeKeys = Object.keys(columns(this.ontology, true));
+        const edgeAlias = (i: number) => `edge_value_${i}`;
+        const rows = await this.rows(`MATCH (a)-${rel}->(b) WHERE ${where}
+          RETURN CASE WHEN a.id = $id THEN label(b) ELSE label(a) END AS neighbor_type,
             label(r) AS edge_type, a.id AS from_id, b.id AS to_id,
-            ${Object.keys(columns(this.ontology, true)).map(k => `r.${k} AS ${k}`).join(", ")}${Object.keys(columns(this.ontology)).filter(k => !["kind", "stage", "localPath", "gitlabUrl"].includes(k)).map(k => `, CASE WHEN a.id = $id THEN b.${k} ELSE a.${k} END AS neighbor_${k}`).join("")}
+            ${neighborKeys.map(k => `CASE WHEN a.id = $id THEN b.${ident(k)} ELSE a.${ident(k)} END AS ${ident("neighbor_" + k)}`).join(", ")},
+            ${edgeKeys.map((k, i) => `r.${ident(k)} AS ${ident(edgeAlias(i))}`).join(", ")}
           ORDER BY edge_type, from_id, to_id LIMIT ${limit}`, { id: node.id });
+        const edges = rows.map(row => {
+          const values = edgeKeys.map((_, i) => { const key = edgeAlias(i); const value = row[key]; delete row[key]; return value; });
+          const metadata = new Set(Object.keys(row).map(k => k.toLowerCase()));
+          const hasCollision = edgeKeys.some(k => metadata.has(k.toLowerCase()));
+          const custom: Record<string, LbugValue> = {};
+          for (const [i, k] of edgeKeys.entries()) {
+            if (metadata.has(k.toLowerCase()) || hasCollision && k.toLowerCase() === "edge_attributes") custom[k] = values[i];
+            else row[k] = values[i];
+          }
+          return hasCollision ? { ...row, edge_attributes: custom } : row;
+        });
         return { entity: node, edges, limit };
       }
       case "upsert_edge":
@@ -357,26 +356,26 @@ export class GraphStore {
         const from = await this.entity(text(p.from, "from"));
         const to = await this.entity(text(p.to, "to"));
         this.endpoints(p.edge_type!, from, to, p.action === "upsert_edge");
-        const match = `MATCH (a:${from.entity_type} {id: $from}), (b:${to.entity_type} {id: $to})`;
+        const match = `MATCH (a:${ident(from.entity_type)} {id: $from}), (b:${ident(to.entity_type)} {id: $to})`;
         const params = { from: from.id, to: to.id };
         if (p.action === "delete_edge") {
-          const rows = await this.rows(`${match} MATCH (a)-[r:${p.edge_type}]->(b) RETURN count(r) AS count`, params);
-          await this.rows(`${match} MATCH (a)-[r:${p.edge_type}]->(b) DELETE r`, params);
+          const rows = await this.rows(`${match} MATCH (a)-[r:${ident(p.edge_type!)}]->(b) RETURN count(r) AS count`, params);
+          await this.rows(`${match} MATCH (a)-[r:${ident(p.edge_type!)}]->(b) DELETE r`, params);
           return { deleted: Number(rows[0]!.count) };
         }
         const defs = {...this.ontology.shared_attributes, ...this.ontology.relationships[p.edge_type!].attributes};
         const old = await this.edgeState(p.edge_type!, from, to);
         const values = this.values(p, defs, old ?? undefined);
-        const defaults = Object.entries(defs).filter(([,a]) => a.type === "string" && !a.enum && !a.required).map(([k]) => `r.${k} = ''`);
-        await this.rows(`${match} MERGE (a)-[r:${p.edge_type}]->(b)
+        const defaults = Object.entries(defs).filter(([,a]) => a.type === "string" && !a.enum && !a.required).map(([k]) => `r.${ident(k)} = ''`);
+        await this.rows(`${match} MERGE (a)-[r:${ident(p.edge_type!)}]->(b)
           ON CREATE SET r.created_at = $now${defaults.length ? ", " + defaults.join(", ") : ""}
-          SET r.updated_at = $now${Object.keys(values).map(k => `, r.${k} = $v_${k}`).join("")}`,
+          SET r.updated_at = $now${Object.keys(values).map(k => `, r.${ident(k)} = $v_${k}`).join("")}`,
           {...params, now: new Date().toISOString(), ...Object.fromEntries(Object.entries(values).map(([k,v]) => [`v_${k}`,v]))});
         return { from: from.id, to: to.id, edge_type: p.edge_type };
       }
       case "delete_entity": {
         const node = await this.entity(text(p.id, "id"));
-        await this.rows(`MATCH (n:${node.entity_type} {id: $id}) DETACH DELETE n`, { id: node.id });
+        await this.rows(`MATCH (n:${ident(node.entity_type)} {id: $id}) DETACH DELETE n`, { id: node.id });
         return { deleted: node.id, incident_edges_deleted: true };
       }
       default: throw new Error(`Unsupported action: ${p.action}`);

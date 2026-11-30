@@ -170,8 +170,6 @@ Each database has a private adjacent **`graph.lbug.ontology.json`** compatibilit
 
 Existing manifest-free v3/v4/v5 default-model databases can be adopted and upgraded additively against the immutable historical `src/legacy-v5.json` compatibility baseline (not the editable YAML). Do not edit that historical baseline; it is not an active ontology. Unrecognized tables/columns or endpoint layouts are rejected. Once manifested, existing definitions cannot be removed or reinterpreted: scalar types, enum sets, required/immutable flags, bounds, and endpoint constraints must remain unchanged. New types/edges and optional attributes are supported; new required attributes on existing types are rejected. Description changes do not migrate data. Widening existing endpoint pairs, changing enum sets, or destructive changes require a separately reviewed migration or a fresh `MNEMOS_DB` path. There is no automatic destructive migration/reset. Incrementing YAML `version` is informational, not permission to reinterpret stored data.
 
-The refresh scanner is intentionally specific to the default repository/Kubernetes/Azure model. It does not discover arbitrary custom types or attributes. Custom facts remain unmanaged/protected; additive custom models work with the existing scanner. The scanner rejects replacement models lacking its default types/relationships or compatible attribute definitions before discovery.
-
 ## Default ontology
 
 | Entity | Represents | Example stable ID |

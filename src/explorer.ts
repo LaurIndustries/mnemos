@@ -23,7 +23,7 @@ export const explorerPaths = new Set([
 ]);
 
 /** Read-only handler reusable by the shared HTTP service and isolated explorer tests. */
-export async function createExplorerHandler(snapshot: () => Promise<GraphSnapshot>, base: string, getOrigin: () => string) {
+export async function createExplorerHandler(snapshot: (signal: AbortSignal) => Promise<GraphSnapshot>, base: string, getOrigin: () => string) {
   const require = createRequire(import.meta.url);
   const assets = new Map<string, { type: string; data: Buffer }>();
   for (const [file, type] of Object.entries(webAssets)) {
@@ -38,7 +38,7 @@ export async function createExplorerHandler(snapshot: () => Promise<GraphSnapsho
     res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'; form-action 'none'");
     const reply = (status: number, body: string) => {
-      if (res.destroyed) return;
+      if (res.destroyed || res.headersSent) return;
       res.writeHead(status, { "Content-Type": "text/plain; charset=utf-8" });
       res.end(body);
     };
@@ -56,10 +56,17 @@ export async function createExplorerHandler(snapshot: () => Promise<GraphSnapsho
     const name = path.slice(base.length) || "index.html";
     try {
       if (name === "api/graph") {
-        const graph = await snapshot();
-        if (res.destroyed) return;
-        res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
-        res.end(JSON.stringify(graph));
+        const controller = new AbortController();
+        const onClose = () => { if (!res.writableEnded) controller.abort(); };
+        res.once("close", onClose);
+        try {
+          if (res.destroyed) return;
+          const graph = await snapshot(controller.signal);
+          if (res.destroyed) return;
+          const body = JSON.stringify(graph);
+          res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
+          res.end(body);
+        } finally { res.off("close", onClose); }
       } else {
         const asset = assets.get(name);
         if (!asset) return reply(404, "Not found");
@@ -67,13 +74,14 @@ export async function createExplorerHandler(snapshot: () => Promise<GraphSnapsho
         res.end(asset.data);
       }
     } catch (error) {
-      reply(500, error instanceof Error ? error.message : "Unable to read graph");
+      if (res.headersSent) res.destroy();
+      else reply(500, error instanceof Error ? error.message : "Unable to read graph");
     }
   };
 }
 
 /** Standalone token-scoped explorer retained for isolated consumers and browser tests. */
-export async function startExplorer(snapshot: () => Promise<GraphSnapshot>): Promise<ExplorerServer> {
+export async function startExplorer(snapshot: (signal: AbortSignal) => Promise<GraphSnapshot>): Promise<ExplorerServer> {
   const base = `/${randomBytes(24).toString("hex")}/`;
   let origin = "";
   let closing = false;

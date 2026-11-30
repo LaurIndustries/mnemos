@@ -1,6 +1,7 @@
-import { mkdir, readFile, realpath } from "node:fs/promises";
+import { lstat, mkdir, readFile, realpath } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { request } from "node:http";
+import { setTimeout as delay } from "node:timers/promises";
 import lockfile from "proper-lockfile";
 import { mnemosEnv } from "./env.js";
 
@@ -30,6 +31,11 @@ export async function canonicalDatabase(path: string): Promise<string> {
   try { return await realpath(path); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    const entry = await lstat(path).catch(error => {
+      if (error.code !== "ENOENT") throw error;
+      return undefined;
+    });
+    if (entry?.isSymbolicLink()) throw new Error(`Database path is a dangling symlink: ${path}`);
     return join(await realpath(dirname(path)), basename(path));
   }
 }
@@ -53,17 +59,39 @@ export function processAlive(pid: number): boolean {
 }
 
 /** Atomic mkdir lock with heartbeat/stale recovery; shared by startup and idle shutdown. */
-export function startupLock(path: string): Promise<() => Promise<void>> {
-  return lockfile.lock(`${path}.service-start`, {
-    realpath: false, stale: 30_000, update: 10_000,
-    retries: { retries: 150, minTimeout: 100, maxTimeout: 200, randomize: true },
-  });
+export async function startupLock(path: string, signal?: AbortSignal): Promise<() => Promise<void>> {
+  const stale = 30_000;
+  const deadline = performance.now() + stale + 1_000;
+  for (;;) {
+    signal?.throwIfAborted();
+    let release: () => Promise<void>;
+    try {
+      release = await lockfile.lock(`${path}.service-start`, { realpath: false, stale, update: 10_000, retries: 0 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ELOCKED" || performance.now() >= deadline) throw error;
+      await delay(100 + Math.random() * 100, undefined, { signal });
+      continue;
+    }
+    if (signal?.aborted) { await release(); signal.throwIfAborted(); }
+    return release;
+  }
 }
 
 /** No automatic retries: a lost response may already represent a committed mutation. */
-export function serviceRequest(endpoint: ServiceEndpoint, route: string, input?: unknown, signal?: AbortSignal, timeout = 30_000): Promise<unknown> {
+export async function serviceRequest(endpoint: ServiceEndpoint, route: string, input?: unknown, signal?: AbortSignal, timeout = 30_000): Promise<unknown> {
   signal?.throwIfAborted();
+  const action = (input as { action?: unknown } | undefined)?.action;
+  const writes = route === "/execute" && ["upsert_entity", "upsert_edge", "delete_entity", "delete_edge"].some(value => value === action);
   return new Promise((resolve, reject) => {
+    let status: number | undefined;
+    const transportFailure = (error: Error) => {
+      const wrapped = new Error(
+        `Knowledge graph service ${route}${status === undefined ? "" : ` HTTP ${status}`}: ${error.message}${writes ? "; mutation outcome may be unknown" : ""}`, { cause: error },
+      );
+      wrapped.name = error.name;
+      if ("code" in error) Object.assign(wrapped, { code: error.code });
+      reject(wrapped);
+    };
     const body = input === undefined ? undefined : JSON.stringify(input);
     const req = request({
       hostname: "127.0.0.1", port: endpoint.port, path: route,
@@ -71,6 +99,7 @@ export function serviceRequest(endpoint: ServiceEndpoint, route: string, input?:
       headers: { Authorization: `Bearer ${endpoint.token}`, Connection: "close",
         ...(body === undefined ? {} : { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(body) }) },
     }, (res) => {
+      status = res.statusCode;
       const chunks: Buffer[] = [];
       let size = 0;
       res.on("data", (chunk: Buffer) => {
@@ -78,18 +107,18 @@ export function serviceRequest(endpoint: ServiceEndpoint, route: string, input?:
         if (size > 64 * 1024 * 1024) { res.destroy(new Error("Knowledge graph service response exceeds 64 MiB")); return; }
         chunks.push(chunk);
       });
-      res.on("error", reject);
+      res.on("error", transportFailure);
       res.on("end", () => {
         try {
           const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-          if (res.statusCode !== 200) reject(new Error(value.error ?? `Knowledge graph service HTTP ${res.statusCode}`));
+          if (res.statusCode !== 200) reject(new Error(`Knowledge graph service ${route} HTTP ${res.statusCode}: ${value?.error ?? "Unexpected response"}`));
           else resolve(value);
-        } catch (error) { reject(error); }
+        } catch (error) { transportFailure(error as Error); }
       });
     });
-    const timer = setTimeout(() => req.destroy(new Error("Knowledge graph service request timed out; mutation outcome may be unknown")), timeout);
+    const timer = setTimeout(() => req.destroy(new Error("request timed out")), timeout);
     req.on("close", () => clearTimeout(timer));
-    req.on("error", reject);
+    req.on("error", transportFailure);
     req.end(body);
   });
 }

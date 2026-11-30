@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawn } from "node:child_process";
@@ -10,8 +10,9 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { SharedGraphStore } from "../src/shared-store.js";
 import { GraphStore } from "../src/store.js";
-import { DEFAULT_SERVICE_PORT, descriptorPath, readEndpoint, servicePort, serviceRequest } from "../src/service-protocol.js";
+import { DEFAULT_SERVICE_PORT, descriptorPath, processAlive, readEndpoint, SERVICE_VERSION, servicePort, serviceRequest, startupLock, type ServiceEndpoint } from "../src/service-protocol.js";
 import { startService } from "../src/service.js";
+import { deferred } from "./async-helpers.js";
 import { stopService } from "./service-helpers.js";
 
 // Keep parallel test files and child processes isolated from the user's standard port.
@@ -82,6 +83,8 @@ test("fixed port binds exactly, rejects collisions and mismatches, and retains a
     await client.execute(project("fixed"));
     assert.equal((await client.snapshot()).totalNodes, 1);
     assert.equal((await serviceRequest(service.endpoint, "/health") as any).database, path);
+    await assert.rejects(serviceRequest(service.endpoint, "/refresh", { input: project("removed"), expected: null }), /Not found/);
+    assert.equal((await client.snapshot()).totalNodes, 1);
   } finally {
     process.env.MNEMOS_PORT = previous;
     blocker.close();
@@ -140,7 +143,7 @@ test("schema stays lazy; symlink aliases share an owner; private API rejects una
     const headers = { Authorization: `Bearer ${endpoint.token}`, "Content-Type": "application/json" };
     assert.equal((await fetch(`${url}/execute`, { method: "POST", headers: { ...headers, Origin: url }, body: JSON.stringify(project("evil")) })).status, 403);
     assert.equal((await fetch(`${url}/query`, { method: "POST", headers, body: '{}' })).status, 404);
-    await assert.rejects(serviceRequest(endpoint, "/execute", { action: "query", query: "MATCH (n) DELETE n" }), /Invalid graph action/);
+    await assert.rejects(serviceRequest(endpoint, "/execute", { action: "query", query: "MATCH (n) DELETE n" }), /\/execute HTTP 400: .*unknown action "query"/);
     assert.equal((await graph.snapshot()).totalNodes, 1);
   } finally { await graph.close(); await aliased?.close(); await stopService(path); await rm(dir, { recursive: true, force: true }); }
 });
@@ -212,4 +215,128 @@ test("idle service closes its native handles and discovery metadata", async () =
     const graph = new GraphStore(path);
     try { assert.equal((await graph.snapshot()).totalNodes, 0); } finally { await graph.close(); }
   } finally { await service.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("dangling database alias is rejected without artifacts; canonicalization failures can be retried", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-canonical-"));
+  const target = join(dir, "target.lbug"), alias = join(dir, "alias.lbug");
+  const parent = join(dir, "blocked"), path = join(parent, "graph.lbug");
+  const client = new SharedGraphStore(path), aliased = new SharedGraphStore(alias);
+  try {
+    await symlink(target, alias);
+    await assert.rejects(aliased.snapshot(), /dangling symlink/);
+    assert.deepEqual(await readdir(dir), ["alias.lbug"]);
+    await writeFile(parent, "");
+    await assert.rejects(client.snapshot(), /EEXIST|ENOTDIR/);
+    await rm(parent);
+    await mkdir(parent);
+    assert.equal((await client.snapshot()).totalNodes, 0);
+  } finally {
+    await client.close(); await aliased.close(); await stopService(path);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("abort under startup lock contention settles before release and cannot launch later", { timeout: 15_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-contended-"));
+  const path = join(dir, "graph.lbug");
+  const client = new SharedGraphStore(path);
+  let release: (() => Promise<void>) | undefined = await startupLock(path);
+  try {
+    const controller = new AbortController();
+    const opening = client.url({ optIn: true, signal: controller.signal });
+    await (client as unknown as { canonical: Promise<string> }).canonical;
+    controller.abort();
+    await assert.rejects(opening, { name: "AbortError" }); // Release only after it settles.
+    assert.deepEqual(await readdir(dir), ["graph.lbug.service-start.lock"]);
+    await release(); release = undefined;
+    const held = await startupLock(path);
+    try { assert.equal(await readEndpoint(path), undefined); }
+    finally { await held(); }
+    const retry = await client.url({ optIn: true });
+    assert.equal((await fetch(retry)).status, 200);
+  } finally {
+    await release?.(); await client.close(); await stopService(path); await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("abort a gated unready child, then retry on the same client", { timeout: 15_000, skip: process.platform === "win32" }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-unready-"));
+  const path = join(dir, "graph.lbug"), launcher = join(dir, "gated.mjs");
+  const client = new SharedGraphStore(path);
+  const oldNode = process.env.MNEMOS_NODE;
+
+  let started = deferred<number>();
+  const server = createServer((req, res) => { res.end(); started.resolve(Number(req.url!.slice(1))); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  try {
+    for (const cooperative of [false, true]) {
+      started = deferred<number>();
+      const notify = `await fetch(${JSON.stringify(base)} + process.pid)`;
+      const program = cooperative
+        ? `process.on("message", async message => {
+            if (message.startup === "open") { ${notify}; }
+            if (message.startup === "cancel") process.send({error:"aborted"}, () => process.disconnect());
+          }); process.send({ startup: "booted" });`
+        : `${notify}; setInterval(() => {}, 1000);`;
+      await writeFile(launcher, `#!${process.execPath}\n${program}\n`, { mode: 0o700 });
+      process.env.MNEMOS_NODE = launcher;
+      const signal = new AbortController();
+      const opening = client.url({ optIn: true, signal: signal.signal });
+      const pid = await Promise.race([started.promise, opening.then(() => { throw new Error("Unexpected owner readiness"); })]);
+      signal.abort();
+      await assert.rejects(opening, { name: "AbortError" });
+      assert.equal(processAlive(pid), false);
+      assert.deepEqual(await readdir(dir), ["gated.mjs"]);
+    }
+    process.env.MNEMOS_NODE = process.execPath;
+    assert.equal((await fetch(await client.url({ optIn: true }))).status, 200);
+  } finally {
+    if (oldNode === undefined) delete process.env.MNEMOS_NODE; else process.env.MNEMOS_NODE = oldNode;
+    await client.close(); await stopService(path);
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("cancelling a join leaves the running owner alone; verified readiness still returns its URL", { timeout: 15_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-join-"));
+  const path = join(dir, "graph.lbug");
+  const probing = deferred<void>();
+  const server = createServer((_req, _res) => { probing.resolve(); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const port = (server.address() as AddressInfo).port;
+  const client = new SharedGraphStore(path);
+  const endpoint = { version: SERVICE_VERSION, database: path, pid: process.pid, port, token: "a".repeat(48) };
+  try {
+    await writeFile(descriptorPath(path), JSON.stringify(endpoint));
+    const controller = new AbortController();
+    const opening = client.url({ optIn: true, signal: controller.signal });
+    await probing.promise;
+    controller.abort();
+    await assert.rejects(opening, /abort/i);
+    assert.deepEqual(await readEndpoint(path), endpoint);
+    await rm(descriptorPath(path));
+    const url = await client.url({ optIn: true });
+    const owner = await readEndpoint(path);
+    const afterReady = new AbortController();
+    const internal = client as unknown as { endpoint: (...args: any[]) => Promise<ServiceEndpoint> };
+    const connect = internal.endpoint.bind(client);
+    internal.endpoint = async (...args) => {
+      const ready = await connect(...args);
+      afterReady.abort();
+      return ready;
+    };
+    assert.equal(await client.url({ optIn: true, signal: afterReady.signal }), url);
+    assert.equal((await readEndpoint(path))?.pid, owner?.pid);
+    assert.equal((await fetch(url)).status, 200);
+  } finally {
+    await client.close();
+    if ((await readEndpoint(path))?.pid === process.pid) await rm(descriptorPath(path));
+    await stopService(path);
+    server.closeAllConnections();
+    await new Promise<void>(resolve => server.close(() => resolve()));
+    await rm(dir, { recursive: true, force: true });
+  }
 });

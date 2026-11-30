@@ -10,10 +10,10 @@ x64. LadybugDB 0.22.3 also provides binaries for Linux arm64, macOS x64/arm64,
 and Windows x64; full host support there has not been verified. End users don't
 need to download a browser binary.
 
-Install the CLI, refresh command, and stdio MCP server on your `PATH`:
+Install the CLI and stdio MCP server on your `PATH`:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.4.0
+npm install -g @laurindustries/mnemos@0.5.0
 ```
 
 For a project-local install, omit `-g` and run the CLI using
@@ -60,23 +60,24 @@ using your normal graph.
 ## Connect Pi
 
 ```bash
-pi install npm:@laurindustries/mnemos@0.4.0
+pi install npm:@laurindustries/mnemos@0.5.0
 ```
 
 Use one active installation. `--local` puts the installation in a trusted
 project's settings. If you already use an archived compatibility wrapper, see
 [switching to the package loader](relocation.md) before installing again.
 
-Start Pi with the database settings you want. `/kg schema` shows which schema
-and database you selected without a model call. If you opt into the browser UI,
-`/kg` opens it and `/kg url` prints its address without launching a browser.
+Start Pi with the database settings you want. `/kg schema` shows the selected
+schema and database without a model call. `/kg` opens the explorer and
+`/kg url` prints its address. Both commands opt in to the local explorer for
+that session. See [explorer privacy and operation](operations.md#graph-explorer).
 
 ## Connect OpenCode 2
 
 Add Mnemos to the native `plugins` array in your OpenCode 2 configuration:
 
 ```json
-{ "plugins": ["@laurindustries/mnemos@0.4.0"] }
+{ "plugins": ["@laurindustries/mnemos@0.5.0"] }
 ```
 
 Do not also declare an auto-discovered wrapper. OpenCode 1 is not supported.
@@ -125,7 +126,7 @@ To test a package archive instead, run `npm pack` in the checkout, then install
 the resulting archive in a separate project:
 
 ```bash
-npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.4.0.tgz
+npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.5.0.tgz
 ```
 
 Next: [learn how the graph works](ontology.md) or [see the tool and CLI reference](cli.md).

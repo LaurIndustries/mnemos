@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0]
+
+- Removed the `knowledge-graph-refresh` infrastructure scanner and its dedicated
+  owner endpoint. Disable scheduled refresh jobs and restart any running owner
+  after upgrading. Existing graph facts, local files, and the explorer's
+  Refresh button are unchanged.
+- Added `knowledge-graph explorer` to opt in to the local explorer, start its
+  owner if needed, and open a browser. Use `--url` to print the address without
+  opening a browser. In Pi, `/kg` and `/kg url` now apply the same opt-in for the
+  current session. Neither command replaces an existing private owner.
+- Improved graph validation, cancellation and service diagnostics. Cancelled
+  requests are removed from the queue without delaying later requests.
+- Fixed relationship selection and refresh feedback in the explorer, and
+  improved keyboard focus and list contrast.
+- Added an explicit package inventory check before publication; release CI
+  smoke-tests the exact npm tarball.
+
 ## [0.4.0]
 
 - **Breaking configuration change:** replace the five `PI_KNOWLEDGE_GRAPH_*`

@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { resolve, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { checkTarball } from './package-members.mjs';
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const temp = await mkdtemp(join(tmpdir(), 'kg-package-'));
 function npm(args, cwd) {
@@ -15,9 +16,12 @@ function npm(args, cwd) {
   return result.stdout;
 }
 try {
-  const packed = JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temp], root));
+  if (process.argv.length > 3) throw new Error('Usage: npm run test:package -- [tarball]');
+  const tarball = process.argv[2] ? resolve(process.argv[2]) :
+    join(temp, JSON.parse(npm(['pack', '--ignore-scripts', '--json', '--pack-destination', temp], root))[0].filename);
+  checkTarball(tarball);
   await writeFile(join(temp, 'package.json'), JSON.stringify({ private: true, type: 'module' }));
-  npm(['install', '--omit=dev', '--include=optional', '--no-audit', '--no-fund', join(temp, packed[0].filename)], temp);
+  npm(['install', '--omit=dev', '--include=optional', '--no-audit', '--no-fund', tarball], temp);
   const source = await import('node:fs/promises').then(fs => fs.readFile(join(root, 'scripts/package-smoke-worker.mjs'), 'utf8'));
   await writeFile(join(temp, 'smoke.mjs'), source);
   const result = spawnSync(process.execPath, ['smoke.mjs'], { cwd: temp, encoding: 'utf8', timeout: 90000, env: { ...process.env, MNEMOS_DB: join(temp, 'graph.lbug'), MNEMOS_ONTOLOGY: join(temp, 'node_modules/@laurindustries/mnemos/src/ontology.yaml'), MNEMOS_PORT: '0', MNEMOS_EXPLORER: '0' } });

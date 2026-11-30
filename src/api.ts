@@ -1,12 +1,14 @@
-import { validToolInput } from "./tool-contract.js";
+import { toolInputError, validToolInput } from "./tool-contract.js";
 import { SharedGraphStore } from "./shared-store.js";
 import { databasePath } from "./paths.js";
 import { ONTOLOGY } from "./ontology.js";
 import { fingerprint } from "./config.js";
-export function boundedText(text: string) {
+export function boundedText(text: string, action?: string) {
   const lines = text.split("\n").slice(0, 1499).join("\n");
   const clipped = Buffer.from(lines).subarray(0, 39 * 1024).toString("utf8");
-  return clipped === text ? text : clipped + "\n[Output truncated; narrow query or lower limit.]";
+  return clipped === text ? text : clipped + (action === "schema"
+    ? "\n[Output truncated; run knowledge-graph schema with matching ontology settings for complete JSON.]"
+    : "\n[Output truncated; narrow query or lower limit.]");
 }
 export class GraphClient {
   private store?: SharedGraphStore;
@@ -23,15 +25,16 @@ export class GraphClient {
   /** Unbounded structured result for machine adapters; shares validation and ownership. */
   async executeData(input: unknown, cwd: string, signal?: AbortSignal) {
     signal?.throwIfAborted();
-    if (!validToolInput(input)) throw new Error("Invalid knowledge_graph input: does not match tool JSON schema");
-    const store = this.getStore(cwd);
-    return store.execute(input, signal);
+    if (!validToolInput(input)) throw new Error(toolInputError(input));
+    return this.getStore(cwd).execute(input, signal);
   }
   async execute(input: unknown, cwd: string, signal?: AbortSignal) {
-    const data = await this.executeData(input, cwd, signal);
+    signal?.throwIfAborted();
+    if (!validToolInput(input)) throw new Error(toolInputError(input));
     const store = this.getStore(cwd);
+    const data = await store.execute(input, signal);
     const serialized = JSON.stringify(data, (_key, value) => typeof value === "bigint" ? Number(value) : value, 2);
-    const text = boundedText(serialized);
+    const text = boundedText(serialized, input.action);
     return { content: [{ type: "text" as const, text }], details: { database: store.path, truncated: text !== serialized } };
   }
   async close() { const store = this.store; this.store = undefined; await store?.close(); }

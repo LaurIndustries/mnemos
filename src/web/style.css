@@ -31,8 +31,8 @@ select { width: 100%; padding: 6px; font-size: 12px; }
 .entity { text-align: left; background: transparent; padding: 8px; border-color: transparent; }
 .entity.selected { background: #223253; border-color: #8aafff; }
 .entity strong { display: block; font-size: 12px; overflow-wrap: anywhere; }
-.entity small { color: #8fabc9; font-size: 10px; }
-.entity.context { opacity: .65; }
+.entity small { color: #a4b8db; font-size: 10px; }
+.entity.context { opacity: .85; }
 .canvas { position: relative; min-height: 250px; overflow: hidden; }
 #graph { width: 100%; height: 100%; }
 .legend { position: absolute; top: 12px; left: 12px; display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; pointer-events: none; background: #0c111bd9; padding: 5px 8px; border-radius: 6px; }

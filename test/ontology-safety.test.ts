@@ -12,7 +12,6 @@ import lbug, {type QueryResult} from "@ladybugdb/core";
 import { GraphStore } from "../src/store.js";
 import { ONTOLOGY } from "../src/ontology.js";
 import { assertCompatible, validateOntology } from "../src/config.js";
-import { collectInventory } from "../src/refresh/inventory.js";
 const replacement = () => validateOntology({version: 1, entities: {Animal: {description: "Animal", attributes: {species: {type: "string", enum: ["cat", "dog"], immutable: true, required: true}}}}, relationships: {FRIEND: {description: "Friend", from: {entity_type: "Animal"}, to: {entity_type: "Animal"}, attributes: {strength: {type: "number"}}}}, shared_attributes: {description: {type: "string"}, source: {type: "string"}, verified: {type: "boolean"}}});
 test("replacement ontology without any default labels works and generates the Pi tool schema", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kg-replacement-")); const path = join(dir, "graph.lbug");
@@ -24,7 +23,6 @@ test("replacement ontology without any default labels works and generates the Pi
     assert.equal((await graph.execute({action: "neighbors", id: "a"}) as any).edges[0].neighbor_species, "dog");
     assert.equal((await graph.snapshot()).edges[0].strength, 2);
     await graph.close(); graph = new GraphStore(path, replacement()); assert.equal((await graph.snapshot()).totalNodes, 2);
-    await assert.rejects(collectInventory({repoRoots: [], kubeconfigDirectories: [], contextEnvironments: {}, azureSubscriptions: false}, await graph.snapshot(), "/none"), /Incompatible ontology/);
     const configPath = join(dir, "ontology.yaml"); await writeFile(configPath, stringify(replacement()));
     const bootstrap = fileURLToPath(new URL("../src/service-bootstrap.mjs", import.meta.url));
     const index = fileURLToPath(new URL("../src/index.ts", import.meta.url));

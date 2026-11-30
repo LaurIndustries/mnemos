@@ -12,16 +12,18 @@ import { stopService } from "./service-helpers.js";
 process.env.MNEMOS_PORT = "0";
 const custom = () => {
   const config = structuredClone(ONTOLOGY);
-  config.entities.Service = {description: "A service", attributes: {tier: {type: "string", enum: ["api", "worker"], required: true, immutable: true}, owner: {type: "string"}, replicas: {type: "number"}, enabled: {type: "boolean"}}};
-  config.relationships.SERVES = {description: "Serves", from: {entity_type: "Service", tier: "api"}, to: {entity_type: "Environment"}, attributes: {weight: {type: "number"}, verified: {type: "boolean"}}};
+  config.entities.Service = {description: "A service", attributes: {tier: {type: "string", enum: ["api", "worker"], required: true, immutable: true}, owner: {type: "string"}, replicas: {type: "number"}, enabled: {type: "boolean", immutable: true}}};
+  config.relationships.SERVES = {description: "Serves", from: {entity_type: "Service", tier: "api", enabled: true}, to: {entity_type: "Environment"}, attributes: {weight: {type: "number", required: true}, verified: {type: "boolean"}}};
   return validateOntology(config);
 };
-test("custom YAML types, scalar attributes, enums, filters, edges, CAS and persistence", async () => {
+test("custom YAML types, scalar attributes, enums, filters, edges, and persistence", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kg-ontology-")); const path = join(dir, "graph.lbug");
   let graph = new GraphStore(path, custom());
   try {
     const cfg = join(dir, "ontology.yaml"); await writeFile(cfg, stringify(custom()));
-    assert.deepEqual(loadOntology(cfg), custom()); assert.match(formatSchema(custom()), /Service \(api\) --SERVES--> Environment/);
+    assert.deepEqual(loadOntology(cfg), custom());
+    assert.match(formatSchema(custom()), /Service \(tier=api\) \(enabled=true\) --SERVES--> Environment/);
+    assert.match(formatSchema(custom()), /\*\*weight\*\*.*required on creation/);
     const input = {action: "upsert_entity", id: "api", entity_type: "Service", name: "API", attributes: {tier: "api", owner: "Platform", replicas: 3, enabled: true}} as const;
     await graph.execute(input);
     await graph.execute({action: "upsert_entity", id: "env", entity_type: "Environment", name: "Test"});
@@ -29,17 +31,16 @@ test("custom YAML types, scalar attributes, enums, filters, edges, CAS and persi
     const edge = {action: "upsert_edge", from: "api", to: "env", edge_type: "SERVES", attributes: {weight: 0.5, verified: true}} as const;
     await graph.execute(edge);
     const snapshot = await graph.snapshot(); assert.equal((snapshot.edges[0] as any).weight, 0.5);
-    const edgeUpdate = await graph.executeConditional({...edge, attributes: {weight: 0.75}}, snapshot.edges[0]);
-    assert.equal(edgeUpdate.applied, true); assert.equal((edgeUpdate.state as any).weight, 0.75); assert.equal((edgeUpdate.state as any).verified, true);
-    assert.equal((await graph.executeConditional({...edge, attributes: {weight: 1}}, snapshot.edges[0])).applied, false);
+    await graph.execute({...edge, attributes: {weight: 0.75}});
+    const updatedEdge = (await graph.snapshot()).edges[0]!;
+    assert.equal(updatedEdge.weight, 0.75); assert.equal(updatedEdge.verified, true);
     assert.equal((await graph.execute({action: "search", query: "PLATFORM", filters: {enabled: true, replicas: 3}}) as any).entities.length, 1);
     await assert.rejects(graph.execute({...input, attributes: {tier: "worker"}}), /cannot change/);
     await assert.rejects(graph.execute({...input, attributes: {tier: "alien"}}), /tier/);
     await assert.rejects(graph.execute({...input, attributes: {unknown: "x"}}), /not allowed/);
     await assert.rejects(graph.execute({...edge, from: "worker"}), /requires/);
-    const before = await graph.execute({action: "get", id: "api"}) as any;
-    const result = await graph.executeConditional({...input, attributes: {owner: ""}}, before);
-    assert.equal(result.applied, true); assert.equal((result.state as any).replicas, 3);
+    const result = await graph.execute({...input, attributes: {owner: ""}}) as {replicas: number};
+    assert.equal(result.replicas, 3);
     await graph.close(); graph = new GraphStore(path, loadOntology(cfg));
     assert.equal((await graph.execute({action: "get", id: "api"}) as any).owner, "");
     assert.equal((await graph.snapshot()).totalEdges, 1);

@@ -38,7 +38,7 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
   });
 
   pi.registerCommand("kg", {
-    description: "Open the opt-in graph explorer; /kg schema shows the ontology; /kg url prints the URL without opening a browser",
+    description: "Opt in to and open the graph explorer; /kg url prints the URL instead; /kg schema shows the ontology",
     getArgumentCompletions: (prefix) => ["schema", "url"].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
     handler: async (args, ctx) => {
       const action = args.trim();
@@ -46,26 +46,29 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
         pi.sendMessage({ customType: "knowledge-graph-info", display: true, content: "Usage: /kg [schema|url]" });
         return;
       }
-      const graph = getStore(ctx.cwd);
-      if (action === "schema") {
-        pi.sendMessage({ customType: "knowledge-graph-info", display: true,
-          content: `**Database:** \`${graph.path.replace(homedir(), "~")}\`\n\n${formatSchema()}` });
+      let url: string;
+      try {
+        const graph = getStore(ctx.cwd);
+        if (action === "schema") {
+          pi.sendMessage({ customType: "knowledge-graph-info", display: true,
+            content: `**Database:** \`${graph.path.replace(homedir(), "~")}\`\n\n${formatSchema()}` });
+          return;
+        }
+        url = await graph.url({ optIn: true });
+      }
+      catch (error) {
+        ctx.ui.notify(`Could not set up Mnemos: ${error instanceof Error ? error.message : error}`, "error");
         return;
       }
-      if (!explorerEnabled()) {
-        pi.sendMessage({ customType: "knowledge-graph-info", display: true, content: "Graph explorer is disabled. Set MNEMOS_EXPLORER=1 and restart the graph owner and clients. The explorer is read-only but visible to other local users." });
-        return;
-      }
-      const url = await graph.url();
       pi.sendMessage({ customType: "knowledge-graph-info", display: true,
-        content: `**Mnemos explorer:** ${url}\n\nLocal, read-only view. Search, filter, click nodes, and follow directed relationships. Use /kg schema for the ontology. This shared URL remains available after session shutdown or reload. No login is required for the read-only view.` });
+        content: `**Mnemos explorer:** ${url}\n\nRead-only, but other local users can access the graph while the explorer is running. The owner stays up after this session closes. Use /kg schema to view the ontology.` });
       // Do not launch desktop processes in print/JSON/RPC mode or when explicitly asked for a URL.
       if (action !== "url" && ctx.mode === "tui") {
         try {
           const result = process.platform === "darwin"
             ? await pi.exec("open", [url], { timeout: 5000 })
             : process.platform === "win32"
-              ? await pi.exec("cmd.exe", ["/c", "start", "", url], { timeout: 5000 })
+              ? await pi.exec("rundll32.exe", ["url.dll,FileProtocolHandler", url], { timeout: 5000 })
               : await pi.exec("xdg-open", [url], { timeout: 5000 });
           if (result.code !== 0) ctx.ui.notify("Could not launch a browser. Open the graph explorer URL above manually.", "warning");
         } catch {

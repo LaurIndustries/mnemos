@@ -25,7 +25,6 @@ test("legacy environment names fail with a migration error before storage opens"
   try {
     for (const args of [
       ["scripts/cli.mjs", "--db", database, "search"],
-      ["scripts/refresh.mjs", "--db", database],
       ["scripts/mcp.mjs"],
       ["--input-type=module", "-e", "await import('./src/opencode-bootstrap.mjs')"],
       ["--import", "tsx", "--input-type=module", "-e", "await import('./src/index.ts')"],

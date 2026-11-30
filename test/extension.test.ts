@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension from "../src/index.js";
 import { stopService } from "./service-helpers.js";
-import { descriptorPath } from "../src/service-protocol.js";
+import { descriptorPath, readEndpoint } from "../src/service-protocol.js";
 
 // Test databases must not contend with the user's standard HTTP port.
 process.env.MNEMOS_PORT = "0";
@@ -21,7 +21,9 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
   let startup: any;
   let command: any;
   const messages: any[] = [];
+  const launches: string[][] = [];
   const api = {
+    exec: async (command: string, args: string[]) => { launches.push([command, ...args]); return { code: 0 }; },
     registerTool: (value: any) => { if (value.name === "knowledge_graph") tool = value; },
     registerCommand: (name: string, value: any) => { assert.equal(name, "kg"); command = value; },
     on: (name: string, value: any) => {
@@ -40,6 +42,16 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     assert.equal(tool.parameters.properties.localPath.type, "string");
     assert.equal(tool.parameters.properties.gitlabUrl.type, "string");
     const ctx = { cwd: dir, mode: "print", ui: { notify: (message: string) => assert.fail(message) } };
+    const setupErrors: string[] = [];
+    const invalidCtx = { ...ctx, ui: { notify: (message: string, severity: string) => {
+      assert.equal(severity, "error"); setupErrors.push(message);
+    } } };
+    process.env.MNEMOS_DB = "";
+    await command.handler("url", invalidCtx);
+    await command.handler("schema", invalidCtx);
+    assert.equal(setupErrors.length, 2);
+    for (const message of setupErrors) assert.match(message, /MNEMOS_DB cannot be empty/);
+    process.env.MNEMOS_DB = join(dir, "graph.lbug");
     await assert.rejects(stat(descriptorPath(join(dir, "graph.lbug"))), { code: "ENOENT" });
     await startup({}, ctx);
     await command.handler("schema", ctx);
@@ -48,15 +60,17 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     assert.match(messages[0].content, /Repo --TARGETS--> Environment/);
     assert.match(messages[0].content, /K8sContext \/ AzureSubscription --IN_ENVIRONMENT--> Environment/);
     assert.match(messages[0].content, /### Environment/);
-    assert.match(messages[0].content, /Repo \(terragrunt\) --CALLS--> Repo \(terraform-module\)/);
+    assert.match(messages[0].content, /Repo \(kind=terragrunt\) --CALLS--> Repo \(kind=terraform-module\)/);
     assert.match(messages[0].content, /\*\*localPath\*\* — Optional/);
     assert.match(messages[0].content, /\*\*gitlabUrl\*\* — Optional/);
     assert.doesNotMatch(messages[0].content, /edge_kind_rules|edge_rules|"version":/);
-    await command.handler("url", ctx);
-    assert.match(messages.at(-1).content, /explorer is disabled/i);
     await assert.rejects(stat(descriptorPath(join(dir, "graph.lbug"))), { code: "ENOENT" });
-    process.env.MNEMOS_EXPLORER = "1";
-    await startup({}, ctx);
+    await command.handler("url", { ...ctx, mode: "tui" });
+    const url = messages.at(-1).content.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
+    assert.match(messages.at(-1).content, /other local users/);
+    assert.equal((await fetch(url)).status, 200);
+    assert.deepEqual(launches, []);
+    assert.equal(process.env.MNEMOS_EXPLORER, undefined);
     const call = (input: unknown) => tool.execute("test", input, undefined, undefined, ctx);
     const schema = JSON.parse((await call({ action: "schema" })).content[0].text);
     assert.equal(schema.entities.Project.description, "A logical project that groups repositories.");
@@ -67,9 +81,6 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     const result = await call({ action: "upsert_entity", id: "p", entity_type: "Project", name: "Project" });
     assert.equal(JSON.parse(result.content[0].text).id, "p");
     assert.equal(result.details.truncated, false);
-    await command.handler("url", ctx);
-    const url = messages.at(-1).content.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
-    assert.equal((await fetch(url)).status, 200);
     const snapshot = await (await fetch(new URL("api/graph", url))).json() as any;
     assert.equal(snapshot.totalNodes, 2);
     for (const entity_type of ["K8sContext", "AzureSubscription"]) {
@@ -83,9 +94,15 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     assert.ok(expanded.edges.every((edge: any) => edge.edge_type === "IN_ENVIRONMENT"));
     await command.handler("", ctx);
     assert.ok(messages.at(-1).content.includes(url)); // Reuse the shared service URL.
+    assert.deepEqual(launches, []); // Headless mode never opens a desktop app.
+    await command.handler("", { ...ctx, mode: "tui" });
+    assert.deepEqual(launches, [process.platform === "darwin" ? ["open", url]
+      : process.platform === "win32" ? ["rundll32.exe", "url.dll,FileProtocolHandler", url] : ["xdg-open", url]]);
     await shutdown();
-    assert.equal((await fetch(url)).status, 200);
-    await shutdown();
+    assert.equal((await fetch(url)).status, 200); // Closing a client leaves the owner running.
+    await assert.rejects(call({ action: "get", id: "p" }), /explorer setting differs/);
+    await command.handler("url", ctx); // A new client can opt in without changing the owner.
+    assert.ok(messages.at(-1).content.includes(url));
     assert.equal(JSON.parse((await call({ action: "get", id: "p" })).content[0].text).name, "Project");
   } finally {
     delete process.env.MNEMOS_EXPLORER;
@@ -106,10 +123,16 @@ test("default graph is user-wide across working directories and shutdown affects
   process.env.PI_CODING_AGENT_DIR = dir;
   const path = join(dir, "knowledge-graph", "graph.lbug");
   const session = (cwd: string) => {
-    let tool: any, shutdown: any;
-    extension({ registerTool: (value: any) => { if (value.name === "knowledge_graph") tool = value; }, registerCommand: () => {},
+    let tool: any, shutdown: any, command: any;
+    extension({ registerTool: (value: any) => { if (value.name === "knowledge_graph") tool = value; },
+      registerCommand: (_name: string, value: any) => { command = value; },
       on: (name: string, value: any) => { if (name === "session_shutdown") shutdown = value; } } as unknown as ExtensionAPI);
     return { call: (input: any) => tool.execute("test", input, undefined, undefined, { cwd, mode: "print" }),
+      open: async () => {
+        let notification = "";
+        await command.handler("url", { cwd, mode: "print", ui: { notify: (message: string) => { notification = message; } } });
+        assert.match(notification, /explorer setting differs/);
+      },
       close: () => shutdown() };
   };
   const a = session(join(dir, "project-a")), b = session(join(dir, "project-b"));
@@ -118,6 +141,11 @@ test("default graph is user-wide across working directories and shutdown affects
     await assert.rejects(stat(descriptorPath(path)), { code: "ENOENT" });
     const result = await a.call({ action: "upsert_entity", id: "shared", entity_type: "Project", name: "Shared" });
     assert.equal(result.details.database, path);
+    const owner = (await readEndpoint(path))!;
+    await a.open();
+    assert.equal((await readEndpoint(path))?.pid, owner.pid);
+    assert.equal((await fetch(`http://127.0.0.1:${owner.port}/`)).status, 404);
+    assert.equal(JSON.parse((await a.call({ action: "get", id: "shared" })).content[0].text).name, "Shared");
     await a.close();
     assert.equal(JSON.parse((await b.call({ action: "get", id: "shared" })).content[0].text).name, "Shared");
     // Recreating the first session's client still sees the same durable graph.
@@ -127,5 +155,33 @@ test("default graph is user-wide across working directories and shutdown affects
     if (previousDB === undefined) delete process.env.MNEMOS_DB; else process.env.MNEMOS_DB = previousDB;
     if (previousAgent === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previousAgent;
     await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("Pi with MNEMOS_EXPLORER=1 eagerly starts the owner at session start", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-pi-eager-"));
+  const path = join(dir, "graph.lbug");
+  const oldDb = process.env.MNEMOS_DB, oldExplorer = process.env.MNEMOS_EXPLORER;
+  let start!: (...args: any[]) => Promise<void>, end!: () => Promise<void>;
+  const messages: string[] = [];
+  try {
+    process.env.MNEMOS_DB = path; process.env.MNEMOS_EXPLORER = "1";
+    extension({
+      registerTool() {}, registerCommand() {},
+      on(name: string, handler: any) {
+        if (name === "session_start") start = handler;
+        if (name === "session_shutdown") end = handler;
+      },
+    } as unknown as ExtensionAPI);
+    assert.equal(await readEndpoint(path), undefined);
+    await start({}, { cwd: dir, mode: "print", ui: { notify: (message: string) => messages.push(message) } });
+    assert.deepEqual(messages, []);
+    const owner = await readEndpoint(path);
+    assert.ok(owner);
+    assert.equal((await fetch(`http://127.0.0.1:${owner.port}/api/graph`)).status, 200);
+  } finally {
+    if (oldDb === undefined) delete process.env.MNEMOS_DB; else process.env.MNEMOS_DB = oldDb;
+    if (oldExplorer === undefined) delete process.env.MNEMOS_EXPLORER; else process.env.MNEMOS_EXPLORER = oldExplorer;
+    await end?.(); await stopService(path); await rm(dir, { recursive: true, force: true });
   }
 });

@@ -32,7 +32,7 @@ jobs:
         run: |
           node -e 'const p = require("./package.json"); if (p.name !== "@laurindustries/mnemos" || !/^\d+\.\d+\.\d+$/.test(p.version) || process.env.RELEASE_TAG !== "v" + p.version) { throw new Error("Expected a stable release tag matching package.json"); }'
       - run: npm ci --include=optional
-      - run: npm run validate:release
+      - run: npm run typecheck && npm test && npm run check:docs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:browser
       - name: Build the release tarball
@@ -42,6 +42,10 @@ jobs:
           npm pack --json --pack-destination "$RUNNER_TEMP/mnemos-release" > "$RUNNER_TEMP/mnemos-pack.json"
           filename=$(node -p 'require(process.argv[1])[0].filename' "$RUNNER_TEMP/mnemos-pack.json")
           echo "filename=$filename" >> "$GITHUB_OUTPUT"
+      - name: Check membership and smoke-test the exact release tarball
+        env:
+          TARBALL: ${{ runner.temp }}/mnemos-release/${{ steps.pack.outputs.filename }}
+        run: npm run test:package -- "$TARBALL"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: npm-tarball

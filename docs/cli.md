@@ -29,6 +29,27 @@ owner. Use `--db FILE` and `--ontology FILE` to override the corresponding
 before the CLI loads the ontology. `--help` works without valid settings or an
 ontology; `schema` validates the configured ontology without opening storage.
 
+### Start the browser explorer
+
+This command is available in Mnemos 0.5.0 and later. From source, run
+`node scripts/cli.mjs explorer`.
+
+```bash
+knowledge-graph explorer
+knowledge-graph explorer --url
+knowledge-graph explorer --db /absolute/path/to/graph.lbug
+```
+
+`explorer` opts in to the local, unauthenticated read-only UI, starts or reuses
+an explorer-enabled owner, and tries to open your default browser. It prints
+JSON with the `url` and an `opened` flag. If the opener fails, the owner stays
+running and you can open the printed URL manually. `--url` prints just the URL
+and never invokes a browser.
+
+This command won't replace an existing owner with the explorer disabled.
+Other clients using this database must run with `MNEMOS_EXPLORER=1` to match.
+See [explorer privacy and operation](operations.md#graph-explorer).
+
 ### Flags and JSON input
 
 - Command names and field flags use hyphens. JSON uses the action and field
@@ -45,11 +66,19 @@ ontology; `schema` validates the configured ontology without opening storage.
   also name a command, its action must match the JSON. Don't mix raw JSON with
   positional IDs or field flags.
 
+Fields are action-specific, even with raw JSON. For example, `get` only
+accepts `id`, `schema` takes no fields, `search` takes filters but not
+`attributes`, and `upsert_entity` takes attributes but not `filters`.
+Required identity fields must be non-blank; unexpected fields are rejected
+rather than ignored. This also applies to the MCP graph tool and other adapters.
+
 ### Output and exit status
 
-Successful results are JSON on stdout (`--json` is optional). `schema --human`
-prints readable text instead. Errors are JSON of the form `{"error":"…"}` on
-stderr with empty stdout. CLI JSON is not subject to the agent tool's output cap.
+Successful results are JSON on stdout (`--json` is optional). Exceptions:
+`schema --human` prints readable text and `explorer --url` prints a bare URL.
+A browser launch failure is reported as a warning alongside the usable URL.
+Other errors are JSON of the form `{"error":"…"}` on stderr with empty stdout.
+CLI JSON is not subject to the agent tool's output cap.
 
 | Exit | Meaning |
 | --- | --- |
@@ -60,6 +89,7 @@ stderr with empty stdout. CLI JSON is not subject to the agent tool's output cap
 
 Commands do not ask for confirmation or retry mutations. Closing the CLI does
 not stop the detached graph owner. Cancellation does not undo a committed write.
+If the explorer is already ready when interrupted, the CLI still reports its URL.
 
 ## Tool: `knowledge_graph`
 
@@ -114,6 +144,8 @@ contexts and Azure subscriptions. The `stage` filter only matches environments;
 it does not find the repositories that point to them. `schema` returns named
 `entities`, `relationships` with explicit endpoints, and `shared_attributes`.
 For `IN_ENVIRONMENT`, the source endpoint lists both allowed types in an array.
+In `neighbors`, edge attributes that collide with metadata such as `from_id` or
+`neighbor_id` appear under `edge_attributes`; other edge attributes stay flat.
 
 ### Limits and destructive operations
 
@@ -122,7 +154,8 @@ name, description, checkout path, and GitLab URL. It is not vector search or
 full-text ranking. Omit `query` to list matching entities. Search and neighbors
 default to 20 results and cap at 100, with no pagination cursor. Agent graph
 results are capped at 40 KiB/1,500 lines and marked when clipped. Narrow the
-query or use CLI JSON for complete results within the action's limit.
+query or use CLI JSON for complete results within the action's limit. For a
+clipped schema, run `knowledge-graph schema` with the same ontology settings.
 
 Deletes are permanent. Deleting an entity also deletes incident edges. Missing
 entity IDs are errors; deleting an absent edge between existing compatible
