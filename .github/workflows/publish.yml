@@ -1,0 +1,73 @@
+name: Publish to npm
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: npm-publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  pack:
+    if: ${{ github.repository == 'LaurIndustries/mnemos' && !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      filename: ${{ steps.pack.outputs.filename }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Check the release tag
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          node -e 'const p = require("./package.json"); if (p.name !== "@laurindustries/mnemos" || !/^\d+\.\d+\.\d+$/.test(p.version) || process.env.RELEASE_TAG !== "v" + p.version) { throw new Error("Expected a stable release tag matching package.json"); }'
+      - run: npm ci --include=optional
+      - run: npm run validate:release
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+      - name: Build the release tarball
+        id: pack
+        run: |
+          mkdir -p "$RUNNER_TEMP/mnemos-release"
+          npm pack --json --pack-destination "$RUNNER_TEMP/mnemos-release" > "$RUNNER_TEMP/mnemos-pack.json"
+          filename=$(node -p 'require(process.argv[1])[0].filename' "$RUNNER_TEMP/mnemos-pack.json")
+          echo "filename=$filename" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-tarball
+          path: ${{ runner.temp }}/mnemos-release/${{ steps.pack.outputs.filename }}
+          if-no-files-found: error
+
+  publish:
+    needs: pack
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+      - name: Install npm with Trusted Publishing support
+        run: npm install -g npm@11.21.3
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-tarball
+          path: dist
+      - name: Publish the validated tarball using OIDC
+        env:
+          TARBALL: ${{ needs.pack.outputs.filename }}
+        run: npm publish "./dist/$TARBALL" --access public --registry=https://registry.npmjs.org

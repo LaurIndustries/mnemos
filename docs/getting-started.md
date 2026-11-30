@@ -13,7 +13,7 @@ need to download a browser binary.
 Install the CLI, refresh command, and stdio MCP server on your `PATH`:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.2.0
+npm install -g @laurindustries/mnemos@0.3.0
 ```
 
 For a project-local install, omit `-g` and run the CLI using
@@ -57,7 +57,7 @@ using your normal graph.
 ## Connect Pi
 
 ```bash
-pi install npm:@laurindustries/mnemos@0.2.0
+pi install npm:@laurindustries/mnemos@0.3.0
 ```
 
 Use one active installation. `--local` puts the installation in a trusted
@@ -73,7 +73,7 @@ and database you selected without a model call. If you opt into the browser UI,
 Add Mnemos to the native `plugins` array in your OpenCode 2 configuration:
 
 ```json
-{ "plugins": ["@laurindustries/mnemos@0.2.0"] }
+{ "plugins": ["@laurindustries/mnemos@0.3.0"] }
 ```
 
 Do not also declare an auto-discovered wrapper. OpenCode 1 is not supported.
@@ -84,28 +84,12 @@ real hosts.
 
 ## Connect an MCP client
 
-Mnemos provides stdio MCP, not an HTTP MCP server. Adapt this example to your
-client's configuration format. To join the terminal demo, use the absolute
-path shown by `printf '%s\n' "$demo/graph.lbug"` and add
-`"PI_KNOWLEDGE_GRAPH_PORT": "0"` to the client's environment. Use matching
-ontology and explorer settings in each client.
+Follow [the MCP install guide](mcp.md) for Pi, OpenCode 2, or any client that
+accepts a local stdio server. A global npm install is optional.
 
-```json
-{
-  "mcpServers": {
-    "mnemos": {
-      "command": "knowledge-graph-mcp",
-      "env": { "PI_KNOWLEDGE_GRAPH_DB": "/absolute/path/to/graph.lbug" }
-    }
-  }
-}
-```
-
-This uses the executable from the global install. If your MCP client does not
-inherit that `PATH`, give it the full executable path. For a project-local
-install, use `node` with the absolute path to
-`node_modules/@laurindustries/mnemos/scripts/mcp.mjs` as its argument. Stdout is
-reserved for MCP messages; diagnostics go to stderr.
+To join the terminal demo, set `PI_KNOWLEDGE_GRAPH_DB` in the client's server
+environment to the absolute path shown by `printf '%s\n' "$demo/graph.lbug"`.
+Set `PI_KNOWLEDGE_GRAPH_PORT` to `0` and keep the explorer off for that demo.
 
 ## Share memory across sessions
 
@@ -131,13 +115,13 @@ npm ci --include=optional
 
 Run `node scripts/cli.mjs` in place of `knowledge-graph`, or use the absolute
 checkout path as a local package in Pi or in OpenCode's `plugins` array.
-For MCP, run `node` with the absolute path to `scripts/mcp.mjs`.
+For MCP, use the [source launcher](mcp.md#choose-how-to-launch-the-server).
 
 To test a package archive instead, run `npm pack` in the checkout, then install
 the resulting archive in a separate project:
 
 ```bash
-npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.2.0.tgz
+npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.3.0.tgz
 ```
 
 Next: [learn how the graph works](ontology.md) or [see the tool and CLI reference](cli.md).

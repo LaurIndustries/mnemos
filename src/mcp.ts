@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
@@ -7,7 +8,8 @@ import { toolDescription, toolParameters } from "./tool-contract.js";
 export async function runMcp() {
   const client = new GraphClient();
   // Low-level registration intentionally preserves the shared raw JSON Schema.
-  const server = new Server({ name: "mnemos", version: "0.2.0" }, { capabilities: { tools: {} } });
+  const { version } = JSON.parse(await readFile(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  const server = new Server({ name: "mnemos", version }, { capabilities: { tools: {} } });
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: [
     { name: "knowledge_graph", description: toolDescription, inputSchema: JSON.parse(JSON.stringify(toolParameters)) },
     ontologyEditTool,

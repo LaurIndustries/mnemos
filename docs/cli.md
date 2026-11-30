@@ -2,7 +2,8 @@
 
 Use `knowledge_graph` in agent sessions or `knowledge-graph` in a terminal to
 query and change graph facts. Use `mnemos_edit_ontology` only when the user
-asks to change the YAML schema itself. Facts and schema are separate.
+asks to change the YAML schema itself. Facts and schema are separate. To
+connect either tool over stdio, see the [MCP install guide](mcp.md).
 
 ## Command-line usage
 

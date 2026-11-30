@@ -28,6 +28,22 @@ recursion, installs a fresh production consumer with optional natives, exercises
 exports and bins, and audits the result. It shuts down its isolated owner and
 removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 
+## Publish from GitHub Actions
+
+1. In npm Trusted Publishing, configure the GitHub repository
+   `LaurIndustries/mnemos` and the exact workflow filename `publish.yml`.
+   Allow direct `npm publish`; this workflow does not use a stored token.
+2. Set the new version in `package.json` and `package-lock.json`, update the
+   install examples and changelog, and push the reviewed release commit.
+3. Publish a stable GitHub Release with a tag matching the manifest, such as
+   `v0.3.0` for `0.3.0`. Drafts, prereleases, and ordinary pushes do not publish.
+   The workflow runs checks, packs the tagged checkout, then publishes that
+   artifact from a separate OIDC-enabled job.
+4. Check the workflow conclusion and confirm the version with
+   `npm view @laurindustries/mnemos@0.3.0 version`. A GitHub Release can exist
+   even if the npm job fails. If npm has accepted the version, do not try to
+   overwrite it; use a new patch version for corrections.
+
 ## Dependency and compatibility notes
 
 - The OpenCode adapter is type-checked against `@opencode/plugin` 2.4.3. Its

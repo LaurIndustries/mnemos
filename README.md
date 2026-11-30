@@ -47,16 +47,17 @@ the native database binary. Linux x64 is the automated release target.
 For the terminal commands, install from npm:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.2.0
+npm install -g @laurindustries/mnemos@0.3.0
 ```
 
-Pi and OpenCode can install Mnemos directly; neither requires a global npm install.
+Pi, OpenCode, and [MCP clients](docs/mcp.md) can launch Mnemos without a global
+npm install.
 
 | Using | Start here |
 | --- | --- |
 | Pi | [Install the Pi extension](docs/getting-started.md#connect-pi) |
 | OpenCode 2 | [Load the native plugin](docs/getting-started.md#connect-opencode-2) |
-| An MCP client | [Connect over stdio](docs/getting-started.md#connect-an-mcp-client) |
+| An MCP client | [Install the local MCP server](docs/mcp.md) |
 | A terminal | [Create and query a scratch graph](docs/getting-started.md#try-it-from-the-terminal) |
 
 ## Know what you’re storing

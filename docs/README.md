@@ -9,7 +9,7 @@ it is not proof that the claim is still true.
 | I want to… | Go to |
 | --- | --- |
 | Try the graph without a model or agent | [Create and query a demo graph](getting-started.md#try-it-from-the-terminal) |
-| Connect a coding agent | [Pi](getting-started.md#connect-pi) · [OpenCode 2](getting-started.md#connect-opencode-2) · [MCP](getting-started.md#connect-an-mcp-client) |
+| Connect a coding agent | [Pi](getting-started.md#connect-pi) · [OpenCode 2](getting-started.md#connect-opencode-2) · [MCP setup](mcp.md) |
 | Find the arguments for a command or tool | [CLI and tool reference](cli.md) |
 | See the graph in a browser | [Enable the local explorer](operations.md#graph-explorer) |
 

@@ -1,6 +1,6 @@
 {
   "name": "@laurindustries/mnemos",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Mnemos: a shared LadybugDB knowledge graph for Pi, OpenCode, MCP, and the CLI",
   "type": "module",
   "license": "MIT",

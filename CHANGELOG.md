@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.3.0]
+
+- Added a dedicated [MCP install guide](docs/mcp.md) with stdio setup for Pi,
+  OpenCode 2, and generic MCP clients. No global npm install is required;
+  the guide also includes a source launcher.
+- The MCP server reports the installed package version during initialization.
+- GitHub Releases now drive npm publishing through Trusted Publishing, with
+  no long-lived npm token and no publishing on ordinary pushes.
+
 ## [0.2.0]
 
 - Mnemos branding, packaged explorer icons, and the `@laurindustries/mnemos`

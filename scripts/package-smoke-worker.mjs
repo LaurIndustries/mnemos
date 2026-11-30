@@ -31,6 +31,7 @@ try {
   const created = await registered.execute({ action: 'upsert_entity', id: 'smoke', entity_type: 'Project', name: 'Smoke' }, { signal: new AbortController().signal });
   assert.equal(JSON.parse(created.content[0].text).name, 'Smoke');
   await client.connect(transport);
+  assert.equal(client.getServerVersion()?.version, meta.version);
   const tools = await client.listTools();
   assert.deepEqual(tools.tools.find(t => t.name === 'knowledge_graph').inputSchema, registered.input);
   const mcpEditor = tools.tools.find(t => t.name === editor.name);
