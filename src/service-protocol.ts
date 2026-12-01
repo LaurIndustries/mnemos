@@ -1,15 +1,12 @@
-import { mkdir, readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { readFile } from "node:fs/promises";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import lockfile from "proper-lockfile";
 import { mnemosEnv } from "./env.js";
-import { canonicalDatabasePath } from "./paths.js";
 
-// v5 requires an explicit opt-in before serving the unauthenticated explorer.
 export const SERVICE_VERSION = 6;
 export const SEMANTIC_TIMEOUT_MS = 180_000;
-export const explorerEnabled = () => mnemosEnv("EXPLORER") === "1";
+export const explorerEnabled = (value = mnemosEnv("EXPLORER")) => value === undefined || value === "1";
 export const semanticEnabled = (value = process.env.MNEMOS_SEMANTIC) => value === undefined || value === "1";
 // Keep the shared browser URL available; explicit positive values are used by idle tests.
 export const IDLE_MS = 0;
@@ -27,24 +24,34 @@ export function servicePort(value = mnemosEnv("PORT")): number {
 export interface ServiceEndpoint { version: number; database: string; pid: number; port: number; token: string }
 export const descriptorPath = (path: string) => `${path}.service.json`;
 
-/** Resolve aliases before choosing the service identity, including new databases. */
-export async function canonicalDatabase(path: string, { createParent = true } = {}): Promise<string> {
-  path = resolve(path);
-  if (createParent) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  return canonicalDatabasePath(path);
-}
-
 export async function readEndpoint(path: string): Promise<ServiceEndpoint | undefined> {
   try {
-    const value = JSON.parse(await readFile(descriptorPath(path), "utf8")) as ServiceEndpoint;
-    if (value.database !== path || !Number.isInteger(value.pid) || value.pid < 1 ||
+    const value = JSON.parse(await readFile(descriptorPath(path), "utf8")) as ServiceEndpoint | null;
+    if (!value || value.database !== path || !Number.isSafeInteger(value.version) || value.version < 1 ||
+        !Number.isInteger(value.pid) || value.pid < 1 || value.pid > 2_147_483_647 ||
         !Number.isInteger(value.port) || value.port < 1 || value.port > 65535 ||
-        !/^[a-f0-9]{48}$/.test(value.token)) throw new Error("Invalid knowledge graph service descriptor");
+        typeof value.token !== "string" || !/^[a-f0-9]{48}$/.test(value.token)) {
+      throw new Error("Invalid knowledge graph service descriptor");
+    }
     return value;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
     throw error;
   }
+}
+
+export function requireServiceVersion(endpoint: ServiceEndpoint) {
+  if (endpoint.version !== SERVICE_VERSION) throw new Error("Knowledge graph service version changed; run knowledge-graph service restart");
+}
+
+export async function readServiceHealth(endpoint: ServiceEndpoint, signal?: AbortSignal) {
+  const health = await serviceRequest(endpoint, "/health", undefined, signal, 2_000) as {
+    pid?: unknown; database?: unknown; version?: unknown; ontology?: unknown; explorer?: unknown; semantic?: unknown;
+  } | null;
+  if (!health || health.pid !== endpoint.pid || health.database !== endpoint.database || health.version !== endpoint.version) {
+    throw new Error("Could not verify the Mnemos owner via its health endpoint");
+  }
+  return health;
 }
 
 export function processAlive(pid: number): boolean {

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import extension from "../src/index.js";
-import { stopService } from "./service-helpers.js";
+import { startTestService, stopService } from "./service-helpers.js";
 import { descriptorPath, readEndpoint } from "../src/service-protocol.js";
 
 // Test databases must not contend with the user's standard HTTP port.
@@ -18,17 +18,15 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
   process.env.MNEMOS_DB = join(dir, "graph.lbug");
   let tool: any;
   let shutdown: any;
-  let startup: any;
   let command: any;
   const messages: any[] = [];
   const launches: string[][] = [];
   const api = {
     exec: async (command: string, args: string[]) => { launches.push([command, ...args]); return { code: 0 }; },
-    registerTool: (value: any) => { if (value.name === "knowledge_graph") tool = value; },
+    registerTool: (value: any) => { assert.equal(value.name, "knowledge_graph"); tool = value; },
     registerCommand: (name: string, value: any) => { assert.equal(name, "kg"); command = value; },
     on: (name: string, value: any) => {
-      if (name === "session_shutdown") shutdown = value;
-      else { assert.equal(name, "session_start"); startup = value; }
+      assert.equal(name, "session_shutdown"); shutdown = value;
     },
     sendMessage: (value: any) => { messages.push(value); },
   } as unknown as ExtensionAPI;
@@ -53,7 +51,6 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     for (const message of setupErrors) assert.match(message, /MNEMOS_DB cannot be empty/);
     process.env.MNEMOS_DB = join(dir, "graph.lbug");
     await assert.rejects(stat(descriptorPath(join(dir, "graph.lbug"))), { code: "ENOENT" });
-    await startup({}, ctx);
     await command.handler("schema", ctx);
     assert.match(messages[0].content, /graph.lbug/);
     assert.match(messages[0].content, /Project --HAS_REPO--> Repo/);
@@ -65,6 +62,13 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
     assert.match(messages[0].content, /\*\*gitlabUrl\*\* — Optional/);
     assert.doesNotMatch(messages[0].content, /edge_kind_rules|edge_rules|"version":/);
     await assert.rejects(stat(descriptorPath(join(dir, "graph.lbug"))), { code: "ENOENT" });
+    process.env.MNEMOS_EXPLORER = "1";
+    await command.handler("url", invalidCtx);
+    assert.match(setupErrors.at(-1)!, /knowledge-graph service start/);
+    await assert.rejects(tool.execute("test", { action: "search" }, undefined, undefined, ctx), /knowledge-graph service start/);
+    assert.equal(await readEndpoint(join(dir, "graph.lbug")), undefined);
+    await startTestService(join(dir, "graph.lbug"));
+    delete process.env.MNEMOS_EXPLORER;
     await command.handler("url", { ...ctx, mode: "tui" });
     const url = messages.at(-1).content.match(/http:\/\/127\.0\.0\.1:\d+\//)[0];
     assert.match(messages.at(-1).content, /other local users/);
@@ -100,9 +104,6 @@ test("Pi entry point registers the tool, reports data, and cleans up on shutdown
       : process.platform === "win32" ? ["rundll32.exe", "url.dll,FileProtocolHandler", url] : ["xdg-open", url]]);
     await shutdown();
     assert.equal((await fetch(url)).status, 200); // Closing a client leaves the owner running.
-    await assert.rejects(call({ action: "get", id: "p" }), /explorer setting differs/);
-    await command.handler("url", ctx); // A new client can opt in without changing the owner.
-    assert.ok(messages.at(-1).content.includes(url));
     assert.equal(JSON.parse((await call({ action: "get", id: "p" })).content[0].text).name, "Project");
   } finally {
     delete process.env.MNEMOS_EXPLORER;
@@ -131,7 +132,7 @@ test("default graph is user-wide across working directories and shutdown affects
       open: async () => {
         let notification = "";
         await command.handler("url", { cwd, mode: "print", ui: { notify: (message: string) => { notification = message; } } });
-        assert.match(notification, /explorer setting differs/);
+        assert.match(notification, /explorer is disabled/);
       },
       close: () => shutdown() };
   };
@@ -139,6 +140,9 @@ test("default graph is user-wide across working directories and shutdown affects
   try {
     await a.call({ action: "schema" });
     await assert.rejects(stat(descriptorPath(path)), { code: "ENOENT" });
+    process.env.MNEMOS_EXPLORER = "0";
+    await startTestService(path);
+    delete process.env.MNEMOS_EXPLORER;
     const result = await a.call({ action: "upsert_entity", id: "shared", entity_type: "Project", name: "Shared" });
     assert.equal(result.details.database, path);
     const owner = (await readEndpoint(path))!;
@@ -151,37 +155,10 @@ test("default graph is user-wide across working directories and shutdown affects
     // Recreating the first session's client still sees the same durable graph.
     assert.equal(JSON.parse((await a.call({ action: "get", id: "shared" })).content[0].text).name, "Shared");
   } finally {
+    delete process.env.MNEMOS_EXPLORER;
     await a.close(); await b.close(); await stopService(path);
     if (previousDB === undefined) delete process.env.MNEMOS_DB; else process.env.MNEMOS_DB = previousDB;
     if (previousAgent === undefined) delete process.env.PI_CODING_AGENT_DIR; else process.env.PI_CODING_AGENT_DIR = previousAgent;
     await rm(dir, { recursive: true, force: true });
-  }
-});
-
-test("Pi with MNEMOS_EXPLORER=1 eagerly starts the owner at session start", async () => {
-  const dir = await mkdtemp(join(tmpdir(), "mnemos-pi-eager-"));
-  const path = join(dir, "graph.lbug");
-  const oldDb = process.env.MNEMOS_DB, oldExplorer = process.env.MNEMOS_EXPLORER;
-  let start!: (...args: any[]) => Promise<void>, end!: () => Promise<void>;
-  const messages: string[] = [];
-  try {
-    process.env.MNEMOS_DB = path; process.env.MNEMOS_EXPLORER = "1";
-    extension({
-      registerTool() {}, registerCommand() {},
-      on(name: string, handler: any) {
-        if (name === "session_start") start = handler;
-        if (name === "session_shutdown") end = handler;
-      },
-    } as unknown as ExtensionAPI);
-    assert.equal(await readEndpoint(path), undefined);
-    await start({}, { cwd: dir, mode: "print", ui: { notify: (message: string) => messages.push(message) } });
-    assert.deepEqual(messages, []);
-    const owner = await readEndpoint(path);
-    assert.ok(owner);
-    assert.equal((await fetch(`http://127.0.0.1:${owner.port}/api/graph`)).status, 200);
-  } finally {
-    if (oldDb === undefined) delete process.env.MNEMOS_DB; else process.env.MNEMOS_DB = oldDb;
-    if (oldExplorer === undefined) delete process.env.MNEMOS_EXPLORER; else process.env.MNEMOS_EXPLORER = oldExplorer;
-    await end?.(); await stopService(path); await rm(dir, { recursive: true, force: true });
   }
 });

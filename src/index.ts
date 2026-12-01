@@ -3,8 +3,6 @@ import { toolDescription, toolParameters } from "./tool-contract.js";
 import { GraphClient } from "./api.js";
 import { type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { formatSchema } from "./ontology.js";
-import { executeOntologyEdit, ontologyEditTool } from "./ontology-editor.js";
-import { explorerEnabled } from "./service-protocol.js";
 export default function knowledgeGraph(pi: ExtensionAPI) {
   const client = new GraphClient();
   const getStore = (cwd: string) => client.getStore(cwd);
@@ -27,18 +25,8 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
     },
   });
 
-  pi.registerTool({
-    name: ontologyEditTool.name,
-    label: "Edit Mnemos Ontology",
-    description: ontologyEditTool.description,
-    parameters: ontologyEditTool.inputSchema,
-    async execute(_id, input, signal, _onUpdate, ctx) {
-      return { ...await executeOntologyEdit(input, signal, ctx.cwd), details: {} };
-    },
-  });
-
   pi.registerCommand("kg", {
-    description: "Opt in to and open the graph explorer; /kg url prints the URL instead; /kg schema shows the ontology",
+    description: "Open the running graph explorer; /kg url prints the URL instead; /kg schema shows the ontology",
     getArgumentCompletions: (prefix) => ["schema", "url"].filter((value) => value.startsWith(prefix)).map((value) => ({ value, label: value })),
     handler: async (args, ctx) => {
       const action = args.trim();
@@ -54,7 +42,7 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
             content: `**Database:** \`${graph.path.replace(homedir(), "~")}\`\n\n${formatSchema()}` });
           return;
         }
-        url = await graph.url({ optIn: true });
+        url = await graph.url();
       }
       catch (error) {
         ctx.ui.notify(`Could not set up Mnemos: ${error instanceof Error ? error.message : error}`, "error");
@@ -76,13 +64,6 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
         }
       }
     },
-  });
-
-  pi.on("session_start", async (_event, ctx) => {
-    // Only start eagerly when the user has opted in to the browser UI.
-    if (!explorerEnabled()) return;
-    try { await getStore(ctx.cwd).url(); }
-    catch (error) { ctx.ui.notify(`Knowledge graph server failed to start: ${error instanceof Error ? error.message : error}`, "error"); }
   });
 
   pi.on("session_shutdown", async () => {

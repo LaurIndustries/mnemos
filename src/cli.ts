@@ -9,8 +9,8 @@ Commands: schema, get, search, semantic-search, neighbors, upsert-entity,
 Service: knowledge-graph service start|status|stop|restart [--db FILE] [--ontology FILE]
          Stop/restart of a running owner performs verified, graceful shutdown on Linux.
 Explorer: knowledge-graph explorer [--url] [--db FILE] [--ontology FILE]
-          Explicitly opts in to the local read-only explorer and opens a browser.
-          --url starts the explorer and prints its URL without opening a browser.
+          Opens the read-only explorer if the running service enables it.
+          --url prints its URL without opening a browser.
 get/neighbors/upsert-entity/delete-entity accept one positional ID.
 Flags: --id --entity-type --name --from --to --edge-type --query --limit
        --direction in|out|both --attributes JSON --filters JSON
@@ -27,14 +27,14 @@ Config: --db FILE overrides MNEMOS_DB; relative paths use cwd.
         --ontology FILE overrides MNEMOS_ONTOLOGY
         (default: <database>.ontology.yaml, created from built-in definitions).
         MNEMOS_PORT selects the loopback port (default 7450; 0 is ephemeral).
-        MNEMOS_EXPLORER=1 opts in to the read-only explorer.
+        The explorer is on by default; MNEMOS_EXPLORER=0 disables it.
         Local semantic search is enabled by default; MNEMOS_SEMANTIC=0 disables it.
         MNEMOS_NODE overrides the Node executable for the shared service.
 --help / -h works without loading ontology or starting a service.
 Exit: 0 success, 2 usage/input error, 1 configuration/store error,
       130 SIGINT, 143 SIGTERM. Mutations are never automatically retried.
 Deletes are explicit, noninteractive, and persistent; deleting an entity removes its edges.
-Client exit only closes this client, never the shared daemon.`;
+Only service start/restart launch an owner. Client exit never stops it.`;
 class UsageError extends Error {}
 const json = (value: unknown) => JSON.stringify(value, (_key, v) => typeof v === "bigint" ? Number(v) : v, 2);
 function parseJson(text: string): unknown {
@@ -98,7 +98,7 @@ export async function main(argv: string[]) {
       signal.throwIfAborted();
       const { GraphClient } = await import("./api.js");
       client = new GraphClient();
-      const url = await client.getStore(process.cwd()).url({ signal, optIn: true });
+      const url = await client.getStore(process.cwd()).url({ signal });
       if (urlOnly) { console.log(url); return; }
       const opened = !signal.aborted && await openBrowser(url, signal);
       console.log(json({ url, opened }));
@@ -107,7 +107,7 @@ export async function main(argv: string[]) {
     }
     if (urlOnly) throw new UsageError("--url is only supported for explorer");
     if (command === "service") {
-      const { serviceCommands, serviceStatus, stopOwner } = await import("./service-control.js");
+      const { serviceCommands, serviceStatus, startOwner, stopOwner } = await import("./service-control.js");
       const [action] = positional;
       if (positional.length !== 1 || !serviceCommands.some(value => value === action) || fields.length || options.input !== undefined || human) {
         throw new UsageError("Usage: knowledge-graph service start|status|stop|restart [--db FILE] [--ontology FILE]");
@@ -122,20 +122,10 @@ export async function main(argv: string[]) {
         console.log(json(info));
         return;
       }
-      // Catch invalid port/ontology settings before disturbing a running owner.
-      const { servicePort, semanticEnabled } = await import("./service-protocol.js");
-      servicePort();
-      const { GraphClient } = await import("./api.js");
-      client = new GraphClient();
-      const store = client.getStore(process.cwd());
-      if (action === "restart") await stopOwner(path, signal);
-      await store.start(signal);
+      await startOwner(path, signal, { restart: action === "restart" });
       const info = await serviceStatus(path, signal);
       signal.throwIfAborted();
       if (info.state !== "running") throw new Error("Could not verify the Mnemos owner after startup; run service status");
-      if (info.semantic !== semanticEnabled()) {
-        throw new Error("The running owner does not match MNEMOS_SEMANTIC; use service restart to apply it");
-      }
       console.log(json(info));
       return;
     }

@@ -1,5 +1,9 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { readEndpoint } from "../src/service-protocol.js";
+import { startOwner } from "../src/service-control.js";
+
+export const startTestService = (path: string, ontologyPath?: string) =>
+  startOwner(path, new AbortController().signal, { ontologyPath });
 
 /** Test cleanup only: sessions never send a shared-service shutdown request. */
 export async function stopService(path: string) {

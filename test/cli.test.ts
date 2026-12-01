@@ -34,6 +34,11 @@ test("spawned CLI lazy help/schema, input errors, CRUD, raw stdin and complete J
       const r = await call(args); assert.equal(r.code, 2, JSON.stringify(args)); assert.equal(r.stdout, ""); assert.ok(JSON.parse(r.stderr).error);
     }
     await assert.rejects(stat(join(dir, "absent")), { code: "ENOENT" });
+    const offline = await call(["search"]);
+    assert.equal(offline.code, 1);
+    assert.match(offline.stderr, /knowledge-graph service start/);
+    await assert.rejects(stat(join(dir, "absent")), { code: "ENOENT" });
+    await ok(["service", "start"]);
     await ok(["upsert-entity", "p", "--entity-type", "Project", "--name", "Project"]);
     await ok(["upsert-entity", "r", "--entity-type", "Repo", "--name", "Repo", "--kind", "generic", "--local-path", "/tmp/repo", "--gitlab-url", "https://example.org/repo"]);
     assert.equal((await ok(["get", "r"])).localPath, "/tmp/repo");
@@ -100,7 +105,7 @@ test("CLI seeds an editable ontology beside the canonical database and reuses it
   } finally { await stopService(db); await stopService(bad); await rm(dir, { recursive: true, force: true }); }
 });
 
-test("CLI explorer explicitly opts in, supports URL-only mode, and does not replace private owners", { timeout: 60_000 }, async () => {
+test("CLI explorer attaches only to running explorer-enabled owners", { timeout: 60_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "mnemos-cli-explorer-"));
   const db = join(dir, "graph.lbug"), privateDb = join(dir, "private.lbug");
   const launched = join(dir, "launched.txt");
@@ -118,23 +123,26 @@ test("CLI explorer explicitly opts in, supports URL-only mode, and does not repl
 
     const ontology = fileURLToPath(new URL("../examples/ontology.extended.yaml", import.meta.url));
     const publicArgs = ["--db", db, "--ontology", ontology];
-    const started = await run([...publicArgs, "explorer", "--url"], "", env);
+    const offline = await run([...publicArgs, "explorer", "--url"], "", env);
+    assert.equal(offline.code, 1);
+    assert.match(offline.stderr, /knowledge-graph service start/);
+    assert.equal(await readEndpoint(db), undefined);
+    const started = await run([...publicArgs, "service", "start"], "", { ...env, MNEMOS_EXPLORER: undefined });
     assert.equal(started.code, 0, started.stderr);
-    assert.equal(started.stderr, "");
-    const url = started.stdout.trim();
+    const openedUrl = await run([...publicArgs, "explorer", "--url"], "", env);
+    assert.equal(openedUrl.code, 0, openedUrl.stderr);
+    assert.equal(openedUrl.stderr, "");
+    const url = openedUrl.stdout.trim();
     assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
     assert.equal((await fetch(url)).status, 200);
     const graph = await (await fetch(new URL("api/graph", url))).json() as any;
     assert.ok(graph.schema.entities.Service.attribute_definitions.owner);
     await assert.rejects(stat(launched), { code: "ENOENT" });
     const owner = (await readEndpoint(db))!;
-    const privateClient = await run([...publicArgs, "search"], "", env);
-    assert.equal(privateClient.code, 1);
-    assert.match(privateClient.stderr, /MNEMOS_EXPLORER=1 to attach/);
     const otherOntology = await run(["--db", db, "explorer", "--url"], "", env);
     assert.equal(otherOntology.code, 1);
     assert.match(otherOntology.stderr, /ontology differs/);
-    const matching = await run([...publicArgs, "search"], "", { ...env, MNEMOS_EXPLORER: "1" });
+    const matching = await run([...publicArgs, "search"], "", { ...env, MNEMOS_PORT: "invalid" });
     assert.equal(matching.code, 0, matching.stderr);
     assert.equal((await readEndpoint(db))?.pid, owner.pid);
 
@@ -182,13 +190,13 @@ test("CLI explorer explicitly opts in, supports URL-only mode, and does not repl
       }
     }
 
-    const normal = await run(["--db", privateDb, "search"], "", env);
+    const normal = await run(["--db", privateDb, "service", "start"], "", env);
     assert.equal(normal.code, 0, normal.stderr);
     const privateOwner = (await readEndpoint(privateDb))!;
     const refused = await run(["--db", privateDb, "explorer", "--url"], "", env);
     assert.equal(refused.code, 1, refused.stderr);
     assert.equal(refused.stdout, "");
-    assert.match(JSON.parse(refused.stderr).error, /running owner is private.*Stop the owner/);
+    assert.match(JSON.parse(refused.stderr).error, /explorer is disabled.*MNEMOS_EXPLORER/);
     assert.equal((await readEndpoint(privateDb))?.pid, privateOwner.pid);
     assert.equal((await fetch(`http://127.0.0.1:${privateOwner.port}/`)).status, 404);
   } finally {
@@ -240,7 +248,7 @@ test("CLI manages the selected owner and applies new settings on restart", { ski
     assert.equal((await call(["service", "restart"], invalidConfig)).code, 1);
     assert.equal((await call(["service", "restart"], { MNEMOS_ONTOLOGY: invalidConfig.MNEMOS_ONTOLOGY })).code, 1);
     assert.equal((await readEndpoint(db))?.pid, started.pid);
-    const newEnv = { MNEMOS_SEMANTIC: undefined, MNEMOS_EXPLORER: "1" };
+    const newEnv = { MNEMOS_SEMANTIC: undefined, MNEMOS_EXPLORER: undefined };
     const restarted = await ok(["service", "restart"], newEnv);
     assert.notEqual(restarted.pid, started.pid);
     assert.equal(restarted.semantic, true);
@@ -315,6 +323,7 @@ test("spawned CLI ontology override wins before imports; custom scalar attribute
   try {
     assert.ok((await call(["schema"])).entities.Service); await assert.rejects(stat(db), { code: "ENOENT" });
     const human = await run(["schema", "--human", "--ontology", ontology, "--db", db]); assert.equal(human.code, 0); assert.match(human.stdout, /Service --SERVES--> Environment/);
+    await call(["service", "start"]);
     await call(["upsert-entity", "s", "--entity-type", "Service", "--name", "Svc", "--attributes", '{"replicas":3,"enabled":true}']);
     await call(["upsert-entity", "e", "--entity-type", "Environment", "--name", "Env"]);
     await call(["upsert-edge", "--from", "s", "--to", "e", "--edge-type", "SERVES", "--attributes", '{"weight":0.5}']);

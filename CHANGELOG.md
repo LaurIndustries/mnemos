@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0]
+
+- Only `knowledge-graph service start` and `restart` can launch the shared
+  owner. Pi, OpenCode, MCP, graph commands, and explorer commands only attach.
+- Removed the agent ontology edit tool. Edit ontology YAML manually.
+- Enabled the local read-only explorer by default. Set `MNEMOS_EXPLORER=0`
+  when starting the owner to keep it private.
+
 ## [0.6.1]
 
 - Create an editable `<database>.ontology.yaml` from the bundled defaults on

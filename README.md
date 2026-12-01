@@ -14,7 +14,8 @@ and environments. Add your own types in YAML when your work needs them.
 
 ## Try a handoff
 
-In one connected agent session, ask:
+Start the shared service with `knowledge-graph service start`. Then, in one
+connected agent session, ask:
 
 > In Mnemos, record that the Payments project includes the `payments-api`
 > repository. Use `project:payments` and `repo:payments/api` as IDs and
@@ -37,7 +38,7 @@ claim. No model or agent required for the [terminal walkthrough](docs/getting-st
 | Explain how things connect | Follow directed relationships, such as a Terragrunt repo calling a module or a repo targeting an environment. |
 | Check where a fact came from | Attach a file path, URL, or other source reference to an entity or relationship. |
 | Fit the graph to your work | Define your own types, attributes, and allowed relationships in [YAML](docs/ontology.md). |
-| See the bigger picture | Open the optional [read-only explorer](docs/operations.md#graph-explorer) to follow links and inspect evidence. |
+| See the bigger picture | Open the local [read-only explorer](docs/operations.md#graph-explorer) to follow links and inspect evidence. |
 
 ## Get started
 
@@ -47,12 +48,12 @@ the native database binary. Linux x64 is the automated release target.
 For the terminal commands, install from npm:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.6.1
+npm install -g @laurindustries/mnemos@0.7.0
 ```
 
-Pi, OpenCode, and [MCP clients](docs/mcp.md) can launch Mnemos without a global
-npm install. Upgrading from 0.3.1? [Rename your settings](docs/operations.md#rename-settings-from-031)
-before starting 0.6.1. Your database stays where it is.
+Pi, OpenCode, and [MCP clients](docs/mcp.md) connect to the running service.
+Use the CLI to start or stop it; a project-local CLI install works too. Upgrading from 0.3.1? [Rename your settings](docs/operations.md#rename-settings-from-031)
+before starting 0.7.0. Your database stays where it is.
 
 | Using | Start here |
 | --- | --- |
@@ -71,11 +72,9 @@ before starting 0.6.1. Your database stays where it is.
   pointed at the same database. No external database server is required.
 - **Persistent by design.** Reloading or forking a chat does not undo graph
   writes. Deletion is permanent; keep [backups](docs/operations.md#back-up-and-restore)
-  and don’t store secrets. When enabled, the explorer is readable by other local
-  users.
-- **Schema edits are separate from fact writes.** `mnemos_edit_ontology` is for
-  [explicitly requested edits](docs/ontology.md#edit-on-explicit-request).
-  This is a tool instruction, not access control: a valid edit writes without
-  a confirmation dialog.
+  and don’t store secrets. The explorer is on by default and readable by other
+  local users. Set `MNEMOS_EXPLORER=0` when starting the service to disable it.
+- **Edit the schema manually.** The graph tool writes facts, not the
+  [ontology YAML](docs/ontology.md#edit-the-ontology).
 
 [CLI and tools](docs/cli.md) · [Release checks](docs/release.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)

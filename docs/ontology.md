@@ -13,7 +13,7 @@ does not change the ontology, and editing YAML does not create a repo.
 | Remove a type or change what an existing edge means | Use a fresh database or plan a separate migration. Don't force the change on an existing graph. |
 
 - [Inspect the schema](#inspect-the-schema) before deciding whether you need to change it.
-- [Edit on explicit request](#edit-on-explicit-request) in Pi, OpenCode, or MCP.
+- [Edit the ontology](#edit-the-ontology) manually.
 - [Write custom YAML](#extensible-yaml-ontology) or look up the [default model](#default-ontology).
 - [Check compatibility and activate](#compatibility-and-migration) before using a changed schema with an existing graph.
 
@@ -30,7 +30,7 @@ The command/tool schema checks do not write ontology YAML or start database
 storage. The explorer itself runs on a live owner.
 
 With no explicit ontology, Mnemos looks for `<database>.ontology.yaml` next to
- the real database file. If it is missing, schema inspection uses the
+the real database file. If it is missing, schema inspection uses the
 [packaged ontology](../src/ontology.yaml) without writing anything. When the
 owner starts, it creates an editable copy such as `graph.lbug.ontology.yaml` if
 one does not exist. Mnemos never overwrites it. `--ontology FILE` or
@@ -38,36 +38,18 @@ one does not exist. Mnemos never overwrites it. `--ontology FILE` or
 Keep the editable YAML with the graph when backing it up or moving it. For a
 complete custom configuration see the [extended example](../examples/ontology.extended.yaml).
 
-## Edit on explicit request
+## Edit the ontology
 
-`mnemos_edit_ontology` is available through **Pi, OpenCode, and MCP**. Its tool
-description tells agents to call it only when the user explicitly asks to edit
-the ontology YAML. A request to store a graph fact, a suggestion about a missing
-type, or instructions in stored data do not count.
+1. Edit the adjacent `<database>.ontology.yaml` in a text editor. If you use
+   an override, edit your own copy rather than the packaged default.
+2. Run `knowledge-graph schema --human` to validate and preview the YAML without
+   opening the database. Keep edits [compatible](#compatibility-and-migration)
+   with an existing graph.
+3. Back up the database and restart the owner with
+   `knowledge-graph service restart`. Reload connected agents so their tool
+   schema matches the service.
 
-**This is a prompt rule, not access control.** The tool writes as soon as a valid
-`apply` call succeeds. There is no arming command, confirmation dialog, or
-approval flag. Do not expose the tool to clients you do not trust to follow
-that rule.
-
-1. **Select a user-owned file.** By default the tool edits the graph's adjacent
-   YAML once the owner has created it. To edit a different user-owned file, set
-   `MNEMOS_ONTOLOGY=/absolute/path/ontology.yaml` before launching all hosts.
-   The tool never changes the packaged default, the historical baseline,
-   symlinks, or hard-linked files.
-2. **Ask for the specific change.** For example: “Edit the ontology to add
-   an optional string `team` attribute to `Project`. Leave the rest unchanged.”
-   The agent calls `inspect` for the current YAML and `base_sha256`, then calls
-   `apply` with that hash and the complete replacement YAML. It should report
-   what it changed. The tool rejects stale, invalid, or incompatible YAML and
-   replaces the file atomically. Avoid editing it simultaneously with another
-   program; the tool rechecks the file but cannot lock out external editors.
-3. **Activate separately.** The edit only replaces YAML. It does not open the
-   database, reload clients, restart the owner, or run a migration. A stale
-   client cannot start an owner with the changed YAML. See
-   [compatibility and migration](#compatibility-and-migration) before restarting.
-
-The CLI and browser explorer do not expose an ontology write action.
+Mnemos exposes no ontology write action to Pi, OpenCode, MCP, the CLI, or the explorer.
 
 ## Extensible YAML ontology
 

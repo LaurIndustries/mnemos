@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { copyFile, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -14,8 +14,7 @@ import { GraphClient } from "../src/api.js";
 import { ONTOLOGY } from "../src/ontology.js";
 import { readEndpoint, serviceRequest } from "../src/service-protocol.js";
 import { defaultOntologyPath } from "../src/config.js";
-import { ontologyEditTool } from "../src/ontology-editor.js";
-import { stopService } from "./service-helpers.js";
+import { startTestService, stopService } from "./service-helpers.js";
 
 test("native OpenCode registration and real MCP stdio coexist on one isolated database", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kg-adapters-"));
@@ -32,14 +31,22 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
   const tools = new Map<string, any>();
   const cleanup = await selected.setup({ location: { directory: dir }, tool: { transform(fn: any) { fn({ add(value: any) { tools.set(value.name, value); } }); } } } as any);
   const registered = tools.get("knowledge_graph");
-  const editor = tools.get(ontologyEditTool.name);
   const transport = new StdioClientTransport({ command: process.execPath, args: [resolve(process.env.KG_TEST_PACKAGE ?? ".", "scripts/mcp.mjs")], env: { ...process.env as Record<string,string>, MNEMOS_DB: db, MNEMOS_PORT: "0" }, stderr: "pipe" });
   const client = new Client({ name: "integration-test", version: "1" });
   try {
     assert.equal(plugin.id, "mnemos");
     assert.deepEqual(registered.input, JSON.parse(JSON.stringify(toolParameters)));
+    assert.deepEqual([...tools.keys()], ["knowledge_graph"]);
     const context = { signal: new AbortController().signal };
-    const created = await registered.execute({ action: "upsert_entity", id: "shared", entity_type: "Project", name: "Both hosts" }, context);
+    const input = { action: "upsert_entity", id: "shared", entity_type: "Project", name: "Both hosts" };
+    await assert.rejects(registered.execute(input, context), /knowledge-graph service start/);
+    await client.connect(transport);
+    const unavailable = await client.callTool({ name: "knowledge_graph", arguments: input });
+    assert.equal(unavailable.isError, true);
+    assert.match((unavailable.content as any)[0].text, /knowledge-graph service start/);
+    assert.equal(await readEndpoint(db), undefined);
+    await startTestService(db, ontology);
+    const created = await registered.execute(input, context);
     assert.equal(JSON.parse(created.content[0].text).name, "Both hosts");
     const core = new GraphClient();
     try {
@@ -53,12 +60,9 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
     process.env.MNEMOS_DB = join(dir, "different.lbug");
     await assert.rejects(registered.execute({ action: "get", id: "shared" }, context), /path changed/);
     process.env.MNEMOS_DB = aliased;
-    await client.connect(transport);
     const listed = await client.listTools();
-    assert.deepEqual(listed.tools.find(t => t.name === "knowledge_graph")?.inputSchema, registered.input);
-    assert.deepEqual(listed.tools.find(t => t.name === ontologyEditTool.name), ontologyEditTool);
-    assert.equal(editor.description, ontologyEditTool.description);
-    assert.deepEqual(editor.input, ontologyEditTool.inputSchema);
+    assert.deepEqual(listed.tools.map(t => t.name), ["knowledge_graph"]);
+    assert.deepEqual(listed.tools[0]?.inputSchema, registered.input);
     const read = await client.callTool({ name: "knowledge_graph", arguments: { action: "get", id: "shared" } });
     assert.equal(JSON.parse((read.content as any)[0].text).name, "Both hosts");
     const badAction = await client.callTool({ name: "knowledge_graph", arguments: { action: "bad" } });
@@ -79,16 +83,6 @@ test("native OpenCode registration and real MCP stdio coexist on one isolated da
       await assert.rejects(serviceRequest(endpoint, "/execute", invalid), diagnosis);
     }
     assert.equal(JSON.parse((await promisify(execFile)(process.execPath, [cli, "get", "shared"])).stdout).name, "Both hosts");
-    const first = JSON.parse((await editor.execute({ action: "inspect" }, context)).content[0].text);
-    const yaml = first.yaml + "\n# Requested change through MCP\n";
-    const edit = await client.callTool({ name: ontologyEditTool.name, arguments: { action: "apply", base_sha256: first.base_sha256, yaml } });
-    assert.equal(JSON.parse((edit.content as any)[0].text).applied, true);
-    const after = JSON.parse((await editor.execute({ action: "inspect" }, context)).content[0].text);
-    assert.equal(after.yaml, yaml);
-    const opencodeYaml = yaml + "# Second requested change through OpenCode\n";
-    const fromOpenCode = await editor.execute({ action: "apply", base_sha256: after.base_sha256, yaml: opencodeYaml }, context);
-    assert.equal(JSON.parse(fromOpenCode.content[0].text).applied, true);
-    assert.equal(await readFile(ontology, "utf8"), opencodeYaml);
     await client.close();
     if (typeof cleanup === "function") await cleanup();
   } finally {
@@ -122,6 +116,7 @@ test("MCP accepts code-point limits and points clipped schema output to the comp
     assert.match((schema.content as any)[0].text, /knowledge-graph schema with matching ontology settings/);
     const cli = await promisify(execFile)(process.execPath, [join(scripts, "cli.mjs"), "schema"], { env });
     assert.equal(JSON.parse(cli.stdout).entities.ZLast.description, "Unclipped marker");
+    await promisify(execFile)(process.execPath, [join(scripts, "cli.mjs"), "service", "start"], { env });
     const emoji = "🚀", name = emoji.repeat(512), marker = emoji.repeat(4);
     const write = { action: "upsert_entity", entity_type: "Project", id: "unicode", name, attributes: { marker } };
     const created = await call(write);

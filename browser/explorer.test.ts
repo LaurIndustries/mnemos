@@ -8,17 +8,18 @@ import type { Core } from "cytoscape";
 
 declare const cy: Core; // Top-level binding in the loaded explorer script.
 import { SharedGraphStore } from "../src/shared-store.js";
-import { stopService } from "../test/service-helpers.js";
+import { startTestService, stopService } from "../test/service-helpers.js";
 import { deferred } from "../test/async-helpers.js";
 
 process.env.MNEMOS_PORT = "0";
-process.env.MNEMOS_EXPLORER = "1";
+delete process.env.MNEMOS_EXPLORER;
 
 test("browser can search, filter, inspect, traverse, focus, refresh, and resize the graph", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-browser-"));
   const store = new SharedGraphStore(join(dir, "graph.lbug"));
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    await startTestService(store.path);
     const explorer = { url: await store.url() };
     browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
     await store.execute({ action: "upsert_entity", id: "p", entity_type: "Project", name: "Platform" });
@@ -161,6 +162,7 @@ test("rendered canvas taps inspect a directed edge and node; refresh tracks evid
   const store = new SharedGraphStore(join(dir, "graph.lbug"));
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
+    await startTestService(store.path);
     const url = await store.url();
     await store.execute({ action: "upsert_entity", id: "p", entity_type: "Project", name: "Project" });
     await store.execute({ action: "upsert_entity", id: "r", entity_type: "Repo", name: "Repo", kind: "generic" });

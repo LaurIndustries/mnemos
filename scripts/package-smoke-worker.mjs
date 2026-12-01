@@ -25,18 +25,26 @@ function launcher(name, args = []) {
     ? { command: 'cmd.exe', args: ['/d', '/c', `node_modules\\.bin\\${name}.cmd`, ...args] }
     : { command: resolve('node_modules/.bin', name), args };
 }
-function cli(...args) {
+function cliResult(...args) {
   const bin = launcher('knowledge-graph', args);
-  const result = spawnSync(bin.command, bin.args, { encoding: 'utf8', timeout: 30000 });
+  return spawnSync(bin.command, bin.args, { encoding: 'utf8', timeout: 30000 });
+}
+function cli(...args) {
+  const result = cliResult(...args);
   assert.equal(result.status, 0, result.stderr || String(result.error));
   return result.stdout;
 }
 assert.match(cli('--help'), /Usage:/);
 assert.ok(JSON.parse(cli('schema')).entities.Project);
+const offline = cliResult('search');
+assert.equal(offline.status, 1, offline.stderr);
+assert.match(JSON.parse(offline.stderr).error, /knowledge-graph service start/);
+await assert.rejects(access(process.env.MNEMOS_DB), { code: 'ENOENT' });
+await assert.rejects(access(process.env.MNEMOS_DB + '.service.json'), { code: 'ENOENT' });
 const registeredTools = new Map();
 const cleanup = await plugin.setup({ location: { directory: process.cwd() }, tool: { transform(fn) { fn({ add(value) { registeredTools.set(value.name, value); } }); } } });
 const registered = registeredTools.get('knowledge_graph');
-const editor = registeredTools.get('mnemos_edit_ontology');
+assert.deepEqual([...registeredTools.keys()], ['knowledge_graph']);
 const transport = new StdioClientTransport({ ...launcher('knowledge-graph-mcp'), env: { ...process.env }, stderr: 'pipe' });
 const client = new Client({ name: 'package-smoke', version: '1' });
 const descriptor = process.env.MNEMOS_DB + '.service.json';
@@ -65,14 +73,7 @@ try {
   assert.equal(client.getServerVersion()?.version, meta.version);
   const tools = await client.listTools();
   assert.deepEqual(tools.tools.find(t => t.name === 'knowledge_graph').inputSchema, registered.input);
-  const mcpEditor = tools.tools.find(t => t.name === editor.name);
-  assert.deepEqual(mcpEditor.inputSchema, editor.input);
-  assert.equal(mcpEditor.description, editor.description);
-  const inspected = await client.callTool({ name: editor.name, arguments: { action: 'inspect' } });
-  assert.ok(!inspected.isError);
-  const current = JSON.parse(inspected.content[0].text);
-  assert.equal(current.path, sidecar);
-  assert.equal(current.yaml, ontology);
+  assert.deepEqual(tools.tools.map(tool => tool.name), ['knowledge_graph']);
   const result = await client.callTool({ name: 'knowledge_graph', arguments: { action: 'get', id: 'smoke' } });
   assert.equal(JSON.parse(result.content[0].text).name, 'Smoke');
   // Empty filtered search checks installed wiring without downloading model weights.
@@ -87,6 +88,9 @@ try {
 
   if (process.platform === 'linux') assert.equal(JSON.parse(cli('service', 'stop')).stopped, true);
   else await stopOwner();
+  delete process.env.MNEMOS_EXPLORER;
+  assert.equal(JSON.parse(cli('service', 'start')).explorer, true);
+  process.env.MNEMOS_EXPLORER = '0';
   const url = cli('explorer', '--url').trim();
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
   const get = async (path) => {
@@ -105,4 +109,4 @@ try {
   if (typeof cleanup === 'function') await cleanup();
   await stopOwner();
 }
-console.log('Production tarball smoke passed: no host SDKs, core/OpenCode exports, all bins, MCP initialize/list/call, YAML/web assets and private/opted-in explorer');
+console.log('Production tarball smoke passed: no host SDKs, core/OpenCode exports, all bins, MCP initialize/list/call, YAML/web assets and disabled/default-on explorer');

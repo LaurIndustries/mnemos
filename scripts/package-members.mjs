@@ -39,7 +39,6 @@ src/explorer.ts
 src/index.ts
 src/legacy-v5.json
 src/mcp.ts
-src/ontology-editor.ts
 src/ontology.ts
 src/ontology.yaml
 src/opencode-bootstrap.mjs

@@ -8,7 +8,8 @@ import { ONTOLOGY, formatSchema, renderedSchema } from "../src/ontology.js";
 import { loadOntology, validateOntology, assertCompatible } from "../src/config.js";
 import { GraphStore } from "../src/store.js";
 import { SharedGraphStore } from "../src/shared-store.js";
-import { stopService } from "./service-helpers.js";
+import { startTestService, stopService } from "./service-helpers.js";
+import { startOwner } from "../src/service-control.js";
 process.env.MNEMOS_PORT = "0";
 const custom = () => {
   const config = structuredClone(ONTOLOGY);
@@ -46,6 +47,7 @@ test("custom YAML types, scalar attributes, enums, filters, edges, and persisten
     assert.equal((await graph.snapshot()).totalEdges, 1);
     await graph.close();
     const shared = new SharedGraphStore(path, cfg);
+    await startTestService(path, cfg);
     try {
       assert.equal((await shared.execute({action: "get", id: "api"}) as any).replicas, 3);
       const mismatch = new SharedGraphStore(path);
@@ -71,7 +73,7 @@ test("a stale client cannot start an owner or open storage with changed YAML", a
     const next = custom();
     next.entities.Service.attributes.notes = { type: "string" };
     await writeFile(cfg, stringify(next));
-    await assert.rejects(client.snapshot(), /ontology changed since the client loaded it/);
+    await assert.rejects(startOwner(path, new AbortController().signal, { ontologyPath: cfg, ontology: client.ontology }), /ontology changed since the client loaded it/);
     for (const file of [path, path + ".service.json", path + ".ontology.json"]) {
       await assert.rejects(stat(file), { code: "ENOENT" });
     }

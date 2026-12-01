@@ -13,11 +13,12 @@ import { GraphStore } from "../src/store.js";
 import { DEFAULT_SERVICE_PORT, descriptorPath, processAlive, readEndpoint, SERVICE_VERSION, servicePort, serviceRequest, startupLock, type ServiceEndpoint } from "../src/service-protocol.js";
 import { startService } from "../src/service.js";
 import { deferred } from "./async-helpers.js";
-import { stopService } from "./service-helpers.js";
+import { startTestService, stopService } from "./service-helpers.js";
+import { startOwner } from "../src/service-control.js";
 
 // Keep parallel test files and child processes isolated from the user's standard port.
 process.env.MNEMOS_PORT = "0";
-delete process.env.MNEMOS_EXPLORER;
+process.env.MNEMOS_EXPLORER = "0";
 
 const project = (id: string) => ({ action: "upsert_entity", id, entity_type: "Project", name: id } as const);
 
@@ -30,7 +31,9 @@ function processClient(path: string, id: string): Promise<number> {
     const jiti = createJiti(${JSON.stringify(bootstrap)});
     const { SharedGraphStore } = await jiti.import(${JSON.stringify(modulePath)});
     const { readEndpoint } = await jiti.import(${JSON.stringify(fileURLToPath(new URL("../src/service-protocol.ts", import.meta.url)))});
+    const { startOwner } = await jiti.import(${JSON.stringify(fileURLToPath(new URL("../src/service-control.ts", import.meta.url)))});
     const store = new SharedGraphStore(${JSON.stringify(path)});
+    await startOwner(store.path, new AbortController().signal);
     for (let i=0; i<5; i++) await store.execute({action:'upsert_entity', id:${JSON.stringify(id)}+i, entity_type:'Project',name:'Project'});
     console.log((await readEndpoint(${JSON.stringify(path)})).pid);
     await store.close();`;
@@ -59,6 +62,20 @@ test("port defaults to 7450 and rejects malformed overrides", () => {
   } finally { process.env.MNEMOS_PORT = previous; }
 });
 
+test("owner discovery rejects malformed descriptors", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-bad-descriptor-"));
+  const path = join(dir, "graph.lbug");
+  const valid = { database: path, version: SERVICE_VERSION, pid: process.pid, port: 7450, token: "a".repeat(48) };
+  const client = new SharedGraphStore(path);
+  try {
+    for (const bad of [null, { ...valid, version: "6" }, { ...valid, token: [valid.token] }, { ...valid, pid: 2 ** 32 }]) {
+      await writeFile(descriptorPath(path), JSON.stringify(bad));
+      await assert.rejects(client.snapshot(), /Invalid knowledge graph service descriptor/);
+    }
+    await assert.rejects(stat(path), { code: "ENOENT" });
+  } finally { await client.close(); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("fixed port binds exactly, rejects collisions and mismatches, and retains authentication", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-port-"));
   const path = join(dir, "graph.lbug");
@@ -78,8 +95,11 @@ test("fixed port binds exactly, rejects collisions and mismatches, and retains a
     const url = `http://127.0.0.1:${port}`;
     assert.equal((await fetch(`${url}/health`)).status, 403);
     process.env.MNEMOS_PORT = String(port === 65535 ? port - 1 : port + 1);
-    await assert.rejects(client.snapshot(), /running on port.*configured/);
-    process.env.MNEMOS_PORT = String(port);
+    await assert.rejects(startTestService(path), /service is running on port.*service restart/);
+    // Client requests do not need the lock used by lifecycle operations.
+    const release = await startupLock(path);
+    try { assert.equal((await client.snapshot()).totalNodes, 0); }
+    finally { await release(); }
     await client.execute(project("fixed"));
     assert.equal((await client.snapshot()).totalNodes, 1);
     assert.equal((await serviceRequest(service.endpoint, "/health") as any).database, path);
@@ -112,7 +132,9 @@ test("separate processes race startup, share one owner, and preserve each other'
     await assert.rejects(async () => b.execute(project("cancelled"), controller.signal), /abort/i);
     await assert.rejects(b.execute({ action: "get", id: "cancelled" }), /not found/);
     await stopService(path);
-    // Same client rediscovers a new owner without losing persisted data.
+    // The same client rediscovers an explicitly restarted owner.
+    await assert.rejects(b.snapshot(), /No running Mnemos service/);
+    await startTestService(path);
     assert.equal((await b.snapshot()).totalNodes, 30);
     assert.notEqual((await readEndpoint(path))!.pid, pids[0]);
   } finally { await a.close(); await b.close(); await stopService(path); await rm(dir, { recursive: true, force: true }); }
@@ -128,6 +150,8 @@ test("schema stays lazy; symlink aliases share an owner; private API rejects una
     assert.equal((await graph.execute({ action: "schema" }) as any).version, 5);
     await assert.rejects(stat(path), { code: "ENOENT" });
     await assert.rejects(stat(descriptorPath(path)), { code: "ENOENT" });
+    await assert.rejects(graph.snapshot(), /No running Mnemos service/);
+    await startTestService(path);
     await graph.execute(project("p"));
     await symlink(dir, alias, "dir");
     aliased = new SharedGraphStore(join(alias, "graph.lbug"));
@@ -151,8 +175,9 @@ test("schema stays lazy; symlink aliases share an owner; private API rejects una
 test("shared service serves the plain browser URL and snapshot without auth, but rejects browser writes", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-browser-root-"));
   const graph = new SharedGraphStore(join(dir, "graph.lbug"));
-  process.env.MNEMOS_EXPLORER = "1";
+  delete process.env.MNEMOS_EXPLORER;
   try {
+    await startTestService(graph.path);
     await graph.execute(project("visible"));
     const endpoint = (await readEndpoint(graph.path))!;
     const url = `http://127.0.0.1:${endpoint.port}/`;
@@ -168,19 +193,21 @@ test("shared service serves the plain browser URL and snapshot without auth, but
     assert.equal((await fetch(new URL("api/graph", url), { headers: { Origin: "https://evil.example" } })).status, 403);
     assert.equal((await fetch(new URL("api/graph", url), { method: "POST" })).status, 405);
     assert.equal((await fetch(new URL("execute", url), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(project("evil")) })).status, 403);
-    delete process.env.MNEMOS_EXPLORER;
-    await assert.rejects(graph.snapshot(), /explorer setting differs/);
+    process.env.MNEMOS_EXPLORER = "0";
+    assert.equal((await graph.snapshot()).totalNodes, 1);
+    assert.equal(await graph.url(), url);
     await graph.close();
     assert.equal((await fetch(url)).status, 200); // Changing a client cannot disable an opted-in owner.
     await stopService(graph.path);
     const privateClient = new SharedGraphStore(graph.path);
     try {
+      await startTestService(graph.path);
       assert.equal((await privateClient.snapshot()).totalNodes, 1);
       const privateOwner = (await readEndpoint(graph.path))!;
       assert.equal((await fetch(`http://127.0.0.1:${privateOwner.port}/api/graph`)).status, 404);
     } finally { await privateClient.close(); }
   } finally {
-    delete process.env.MNEMOS_EXPLORER;
+    process.env.MNEMOS_EXPLORER = "0";
     await graph.close(); await stopService(graph.path); await rm(dir, { recursive: true, force: true });
   }
 });
@@ -192,14 +219,18 @@ test("stale descriptors recover; a live external writer is never bypassed", asyn
   const direct = new GraphStore(path);
   try {
     await direct.execute(project("existing"));
-    await assert.rejects(graph.snapshot(), /writer lock|lock/i);
+    await assert.rejects(startTestService(path), /writer lock|lock/i);
     await direct.close();
     await writeFile(descriptorPath(path), JSON.stringify({ version: 1, database: path, pid: 2147483647, port: 1, token: 'a'.repeat(48) }));
+    await assert.rejects(graph.snapshot(), /No running Mnemos service/);
+    await startTestService(path);
     assert.equal((await graph.snapshot()).totalNodes, 1);
     const endpoint = (await readEndpoint(path))!;
     // Simulate a daemon crash, leaving discovery metadata behind.
     process.kill(endpoint.pid, "SIGKILL");
     await delay(100);
+    await assert.rejects(graph.snapshot(), /No running Mnemos service/);
+    await startTestService(path);
     assert.equal((await graph.snapshot()).totalNodes, 1);
     assert.notEqual((await readEndpoint(path))!.pid, endpoint.pid);
   } finally { await direct.close(); await graph.close(); await stopService(path); await rm(dir, { recursive: true, force: true }); }
@@ -230,6 +261,7 @@ test("dangling database alias is rejected without artifacts; canonicalization fa
     await assert.rejects(client.snapshot(), /EEXIST|ENOTDIR/);
     await rm(parent);
     await mkdir(parent);
+    await startTestService(path);
     assert.equal((await client.snapshot()).totalNodes, 0);
   } finally {
     await client.close(); await aliased.close(); await stopService(path);
@@ -240,12 +272,11 @@ test("dangling database alias is rejected without artifacts; canonicalization fa
 test("abort under startup lock contention settles before release and cannot launch later", { timeout: 15_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "mnemos-contended-"));
   const path = join(dir, "graph.lbug");
-  const client = new SharedGraphStore(path);
   let release: (() => Promise<void>) | undefined = await startupLock(path);
   try {
     const controller = new AbortController();
-    const opening = client.url({ optIn: true, signal: controller.signal });
-    await (client as unknown as { canonical: Promise<string> }).canonical;
+    const opening = startOwner(path, controller.signal);
+    await delay(20);
     controller.abort();
     await assert.rejects(opening, { name: "AbortError" }); // Release only after it settles.
     assert.deepEqual(await readdir(dir), ["graph.lbug.service-start.lock"]);
@@ -253,10 +284,10 @@ test("abort under startup lock contention settles before release and cannot laun
     const held = await startupLock(path);
     try { assert.equal(await readEndpoint(path), undefined); }
     finally { await held(); }
-    const retry = await client.url({ optIn: true });
-    assert.equal((await fetch(retry)).status, 200);
+    await startTestService(path);
+    assert.ok(await readEndpoint(path));
   } finally {
-    await release?.(); await client.close(); await stopService(path); await rm(dir, { recursive: true, force: true });
+    await release?.(); await stopService(path); await rm(dir, { recursive: true, force: true });
   }
 });
 
@@ -283,7 +314,7 @@ test("abort a gated unready child, then retry on the same client", { timeout: 15
       await writeFile(launcher, `#!${process.execPath}\n${program}\n`, { mode: 0o700 });
       process.env.MNEMOS_NODE = launcher;
       const signal = new AbortController();
-      const opening = client.url({ optIn: true, signal: signal.signal });
+      const opening = startOwner(path, signal.signal);
       const pid = await Promise.race([started.promise, opening.then(() => { throw new Error("Unexpected owner readiness"); })]);
       signal.abort();
       await assert.rejects(opening, { name: "AbortError" });
@@ -291,7 +322,8 @@ test("abort a gated unready child, then retry on the same client", { timeout: 15
       assert.deepEqual(await readdir(dir), ["gated.mjs"]);
     }
     process.env.MNEMOS_NODE = process.execPath;
-    assert.equal((await fetch(await client.url({ optIn: true }))).status, 200);
+    await startTestService(path);
+    assert.equal((await client.snapshot()).totalNodes, 0);
   } finally {
     if (oldNode === undefined) delete process.env.MNEMOS_NODE; else process.env.MNEMOS_NODE = oldNode;
     await client.close(); await stopService(path);
@@ -300,7 +332,7 @@ test("abort a gated unready child, then retry on the same client", { timeout: 15
   }
 });
 
-test("cancelling a join leaves the running owner alone; verified readiness still returns its URL", { timeout: 15_000 }, async () => {
+test("cancelling a connection leaves owner metadata alone and a later connection can succeed", { timeout: 15_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "mnemos-join-"));
   const path = join(dir, "graph.lbug");
   const probing = deferred<void>();
@@ -312,25 +344,14 @@ test("cancelling a join leaves the running owner alone; verified readiness still
   try {
     await writeFile(descriptorPath(path), JSON.stringify(endpoint));
     const controller = new AbortController();
-    const opening = client.url({ optIn: true, signal: controller.signal });
+    const opening = client.url({ signal: controller.signal });
     await probing.promise;
     controller.abort();
     await assert.rejects(opening, /abort/i);
     assert.deepEqual(await readEndpoint(path), endpoint);
     await rm(descriptorPath(path));
-    const url = await client.url({ optIn: true });
-    const owner = await readEndpoint(path);
-    const afterReady = new AbortController();
-    const internal = client as unknown as { endpoint: (...args: any[]) => Promise<ServiceEndpoint> };
-    const connect = internal.endpoint.bind(client);
-    internal.endpoint = async (...args) => {
-      const ready = await connect(...args);
-      afterReady.abort();
-      return ready;
-    };
-    assert.equal(await client.url({ optIn: true, signal: afterReady.signal }), url);
-    assert.equal((await readEndpoint(path))?.pid, owner?.pid);
-    assert.equal((await fetch(url)).status, 200);
+    await startTestService(path);
+    assert.equal((await client.snapshot()).totalNodes, 0);
   } finally {
     await client.close();
     if ((await readEndpoint(path))?.pid === process.pid) await rm(descriptorPath(path));

@@ -13,7 +13,7 @@ import { startService } from "../src/service.js";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { deferred } from "./async-helpers.js";
-import { stopService } from "./service-helpers.js";
+import { startTestService, stopService } from "./service-helpers.js";
 
 const project = (id: string) => ({ action: "upsert_entity", id, name: id, entity_type: "Project" } as const);
 
@@ -56,13 +56,15 @@ test("entity-only stores reopen and serve graph snapshots with no edges", async 
   const graph = new GraphStore(path, config);
   let client: SharedGraphStore | undefined;
   const oldPort = process.env.MNEMOS_PORT;
-  process.env.MNEMOS_PORT = "0";
+  const oldExplorer = process.env.MNEMOS_EXPLORER;
+  process.env.MNEMOS_PORT = "0"; process.env.MNEMOS_EXPLORER = "1";
   try {
     await graph.execute(project("only"));
     await graph.close();
     await writeFile(yaml, stringify(config));
     client = new SharedGraphStore(path, yaml);
-    const url = await client.url({ optIn: true });
+    await startTestService(path, yaml);
+    const url = await client.url();
     for (const result of [await client.snapshot(), await (await fetch(new URL("api/graph", url))).json() as GraphSnapshot]) {
       assert.equal(result.nodes[0]?.id, "only");
       assert.equal(result.totalEdges, 0);
@@ -73,6 +75,7 @@ test("entity-only stores reopen and serve graph snapshots with no edges", async 
     await assert.rejects(client.execute({ action: "neighbors", id: "only", edge_type: "HAS_REPO" }), /does not match tool JSON schema/);
   } finally {
     if (oldPort === undefined) delete process.env.MNEMOS_PORT; else process.env.MNEMOS_PORT = oldPort;
+    if (oldExplorer === undefined) delete process.env.MNEMOS_EXPLORER; else process.env.MNEMOS_EXPLORER = oldExplorer;
     await graph.close(); await client?.close(); await stopService(path); await rm(dir, { recursive: true, force: true });
   }
 });

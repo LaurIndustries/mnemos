@@ -7,9 +7,9 @@ import { chromium } from "playwright";
 import { stringify } from "yaml";
 import { ONTOLOGY } from "../src/ontology.js";
 import { SharedGraphStore } from "../src/shared-store.js";
-import { stopService } from "../test/service-helpers.js";
+import { startTestService, stopService } from "../test/service-helpers.js";
 process.env.MNEMOS_PORT = "0";
-process.env.MNEMOS_EXPLORER = "1";
+delete process.env.MNEMOS_EXPLORER;
 test("browser renders and searches custom ontology attributes and directed constraints", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kg-custom-browser-")); const config = structuredClone(ONTOLOGY);
   config.entities.Service = {description: "An application", attributes: {role: {type: "string", enum: ["api", "worker"], required: true, immutable: true}, owner: {type: "string"}}};
@@ -17,6 +17,7 @@ test("browser renders and searches custom ontology attributes and directed const
   const path = join(dir, "ontology.yaml"); await writeFile(path, stringify(config));
   const graph = new SharedGraphStore(join(dir, "graph.lbug"), path); let browser;
   try {
+    await startTestService(graph.path, path);
     await graph.execute({action: "upsert_entity", id: "api", entity_type: "Service", name: "API", attributes: {role: "api", owner: "Unique custom owner"}});
     await graph.execute({action: "upsert_entity", id: "env", entity_type: "Environment", name: "Test"});
     await graph.execute({action: "upsert_edge", from: "api", to: "env", edge_type: "SERVES", attributes: {weight: 0.75}});

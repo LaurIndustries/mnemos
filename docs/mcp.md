@@ -10,7 +10,7 @@ keep optional npm dependencies enabled for the native database binary.
 these arguments separately:
 
 ```text
---yes --package=@laurindustries/mnemos@0.6.1 knowledge-graph-mcp
+--yes --package=@laurindustries/mnemos@0.7.0 knowledge-graph-mcp
 ```
 
 If npm returns `404`, use the source setup instead. If you already installed
@@ -34,7 +34,7 @@ install, that script lives at
 Add Mnemos from a shell, then check the connection:
 
 ```bash
-pi mcp add mnemos -- npx --yes --package=@laurindustries/mnemos@0.6.1 knowledge-graph-mcp
+pi mcp add mnemos -- npx --yes --package=@laurindustries/mnemos@0.7.0 knowledge-graph-mcp
 pi mcp list
 ```
 
@@ -54,7 +54,7 @@ servers go under **`mcp.servers`**, and `command` is an array:
     "servers": {
       "mnemos": {
         "type": "local",
-        "command": ["npx", "--yes", "--package=@laurindustries/mnemos@0.6.1", "knowledge-graph-mcp"]
+        "command": ["npx", "--yes", "--package=@laurindustries/mnemos@0.7.0", "knowledge-graph-mcp"]
       }
     }
   }
@@ -74,7 +74,7 @@ Merge this entry into the client's MCP configuration:
   "mcpServers": {
     "mnemos": {
       "command": "npx",
-      "args": ["--yes", "--package=@laurindustries/mnemos@0.6.1", "knowledge-graph-mcp"]
+      "args": ["--yes", "--package=@laurindustries/mnemos@0.7.0", "knowledge-graph-mcp"]
     }
   }
 }
@@ -93,15 +93,12 @@ an existing graph or isolate a project, set `MNEMOS_DB` to the full
 path of the intended database. If you are upgrading from 0.3.1, [rename your
 existing settings](operations.md#rename-settings-from-031) before restarting.
 Pass variables in `env` for `mcpServers`, or
-`environment` for OpenCode 2. Sharing a graph also requires the same ontology,
-port, and explorer settings. See [shared configuration](operations.md#shared-configuration-and-coexistence).
+`environment` for OpenCode 2. Sharing a graph also requires the same ontology settings. See [shared configuration](operations.md#shared-configuration-and-coexistence).
 
-A connected client should discover `knowledge_graph` and `mnemos_edit_ontology`.
-Some clients add the server name as a prefix. Call `knowledge_graph` with
-`{"action":"schema"}` to check the connection without opening the database.
+A connected client should discover `knowledge_graph`. Some clients add the
+server name as a prefix. `{"action":"schema"}` works offline. For data requests,
+start the shared owner separately with `knowledge-graph service start`.
 Running the server alone in a terminal normally waits for MCP input and prints
 no ready message: stdout is reserved for the protocol; diagnostics go to stderr.
 
-The graph tool can change facts. The ontology tool can change the configured
-user-owned YAML without a confirmation dialog. Only enable it in clients you
-trust to follow the [explicit-request instruction](ontology.md#edit-on-explicit-request).
+The graph tool can change facts, not the ontology YAML.

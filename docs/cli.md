@@ -1,9 +1,9 @@
 # CLI and tool reference
 
 Use `knowledge_graph` in agent sessions or `knowledge-graph` in a terminal to
-query and change graph facts. Use `mnemos_edit_ontology` only when the user
-asks to change the YAML schema itself. Facts and schema are separate. To
-connect either tool over stdio, see the [MCP install guide](mcp.md).
+query and change graph facts. To change the schema, edit the
+[ontology YAML](ontology.md#edit-the-ontology) manually. For stdio clients,
+see the [MCP install guide](mcp.md).
 
 ## Command-line usage
 
@@ -15,6 +15,7 @@ operations without touching your default database, use the
 ```bash
 knowledge-graph --help
 knowledge-graph schema --human
+knowledge-graph service start
 knowledge-graph upsert-entity project:demo --entity-type Project --name Demo
 knowledge-graph upsert-entity repo:demo --entity-type Repo --name Demo --kind generic
 knowledge-graph upsert-edge --from project:demo --to repo:demo --edge-type HAS_REPO
@@ -23,8 +24,7 @@ knowledge-graph search --filters '{"kind":"generic"}' --limit 20
 knowledge-graph request --input '{"action":"get","id":"project:demo"}'
 ```
 
-With the exception of `schema`, the data commands above use or start the shared
-owner. Use `--db FILE` and `--ontology FILE` to override the corresponding
+With the exception of `schema`, the data commands require a running owner. Use `--db FILE` and `--ontology FILE` to override the corresponding
 [environment settings](operations.md#shared-configuration-and-coexistence)
 before the CLI loads the ontology. `--help` works without valid settings or an
 ontology; `schema` validates the configured ontology without opening storage.
@@ -50,28 +50,22 @@ could not be confirmed). It never prints the owner's token.
 is recorded. On Linux, `stop` and `restart` verify the live owner and wait for
 graceful shutdown without forcing a kill. `restart` then starts the owner with
 the current settings, including `MNEMOS_SEMANTIC` and `MNEMOS_EXPLORER`.
-[Pause other clients first](operations.md#shared-service-lifecycle-and-safety).
+Pi, OpenCode, MCP, graph commands, and the explorer do not launch or stop the owner.
 
-### Start the browser explorer
-
-This command is available in Mnemos 0.5.0 and later. From source, run
-`node scripts/cli.mjs explorer`.
+### Open the browser explorer
 
 ```bash
+knowledge-graph service start
 knowledge-graph explorer
 knowledge-graph explorer --url
-knowledge-graph explorer --db /absolute/path/to/graph.lbug
 ```
 
-`explorer` opts in to the local, unauthenticated read-only UI, starts or reuses
-an explorer-enabled owner, and tries to open your default browser. It prints
-JSON with the `url` and an `opened` flag. If the opener fails, the owner stays
-running and you can open the printed URL manually. `--url` prints just the URL
-and never invokes a browser.
-
-This command won't replace an existing owner with the explorer disabled.
-Other clients using this database must run with `MNEMOS_EXPLORER=1` to match.
-See [explorer privacy and operation](operations.md#graph-explorer).
+The explorer is on by default. If the running owner has it disabled, restart
+without `MNEMOS_EXPLORER=0`. The `explorer` command connects to the running
+owner and tries to open your
+browser. It prints JSON with the `url` and an `opened` flag. If the opener
+fails, open the printed URL manually. `--url` prints just the URL without
+launching a browser. See [explorer privacy and operation](operations.md#graph-explorer).
 
 ### Flags and JSON input
 
@@ -209,18 +203,3 @@ clipped schema, run `knowledge-graph schema` with the same ontology settings.
 Deletes are permanent. Deleting an entity also deletes incident edges. Missing
 entity IDs are errors; deleting an absent edge between existing compatible
 endpoints returns `deleted: 0`.
-
-## Tool: `mnemos_edit_ontology`
-
-Available in Pi, OpenCode, and MCP. The tool instructs agents to use it only
-when the user explicitly asks to edit ontology YAML, not to add a graph fact.
-This is a prompt rule, not access control: valid edits apply without a dialog.
-
-| Action | Input | Result |
-| --- | --- | --- |
-| `inspect` | `{"action":"inspect"}` | Configured path, current YAML, and `base_sha256` |
-| `apply` | `action: "apply"`, the `base_sha256` from `inspect`, and complete replacement `yaml` | Whether the file was replaced; leaves the database and owner unchanged |
-
-The target is the configured, user-owned YAML file. The tool rejects stale or
-incompatible edits and cannot edit the packaged default. Follow the
-[ontology editing and activation guide](ontology.md#edit-on-explicit-request).
