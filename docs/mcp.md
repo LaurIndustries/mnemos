@@ -10,7 +10,7 @@ keep optional npm dependencies enabled for the native database binary.
 these arguments separately:
 
 ```text
---yes --package=@laurindustries/mnemos@0.6.0 knowledge-graph-mcp
+--yes --package=@laurindustries/mnemos@0.6.1 knowledge-graph-mcp
 ```
 
 If npm returns `404`, use the source setup instead. If you already installed
@@ -34,7 +34,7 @@ install, that script lives at
 Add Mnemos from a shell, then check the connection:
 
 ```bash
-pi mcp add mnemos -- npx --yes --package=@laurindustries/mnemos@0.6.0 knowledge-graph-mcp
+pi mcp add mnemos -- npx --yes --package=@laurindustries/mnemos@0.6.1 knowledge-graph-mcp
 pi mcp list
 ```
 
@@ -54,7 +54,7 @@ servers go under **`mcp.servers`**, and `command` is an array:
     "servers": {
       "mnemos": {
         "type": "local",
-        "command": ["npx", "--yes", "--package=@laurindustries/mnemos@0.6.0", "knowledge-graph-mcp"]
+        "command": ["npx", "--yes", "--package=@laurindustries/mnemos@0.6.1", "knowledge-graph-mcp"]
       }
     }
   }
@@ -74,7 +74,7 @@ Merge this entry into the client's MCP configuration:
   "mcpServers": {
     "mnemos": {
       "command": "npx",
-      "args": ["--yes", "--package=@laurindustries/mnemos@0.6.0", "knowledge-graph-mcp"]
+      "args": ["--yes", "--package=@laurindustries/mnemos@0.6.1", "knowledge-graph-mcp"]
     }
   }
 }

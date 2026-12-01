@@ -55,6 +55,51 @@ test("spawned CLI lazy help/schema, input errors, CRUD, raw stdin and complete J
   } finally { await stopService(db); await rm(dir, { recursive: true, force: true }); }
 });
 
+test("CLI seeds an editable ontology beside the canonical database and reuses it on restart", { skip: process.platform !== "linux", timeout: 60_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-cli-sidecar-"));
+  const db = join(dir, "database", "graph.lbug");
+  const yaml = `${db}.ontology.yaml`;
+  const bad = join(dir, "malformed.lbug");
+  const env = { MNEMOS_ONTOLOGY: undefined, MNEMOS_EXPLORER: "0" };
+  const call = (path: string, ...args: string[]) => run(["--db", path, ...args], "", env);
+  const ok = async (path: string, ...args: string[]) => {
+    const result = await call(path, ...args);
+    assert.equal(result.code, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  try {
+    assert.ok((await ok(db, "schema")).entities.Project);
+    await assert.rejects(stat(join(dir, "database")), { code: "ENOENT" });
+    const started = await ok(db, "service", "start");
+    assert.equal(started.state, "running");
+    const base = await readFile(new URL("../src/ontology.yaml", import.meta.url), "utf8");
+    assert.equal(await readFile(yaml, "utf8"), base);
+    assert.equal((await stat(yaml)).mode & 0o777, 0o600);
+    const alias = join(dir, "alias.lbug");
+    await symlink(db, alias);
+    const custom = structuredClone(ONTOLOGY);
+    custom.entities.Team = { description: "Custom team type", attributes: {} };
+    const changed = stringify(custom);
+    await writeFile(yaml, changed);
+    assert.equal((await ok(alias, "schema")).entities.Team.description, "Custom team type");
+    assert.match((await call(alias, "search")).stderr, /ontology differs/);
+    assert.notEqual((await ok(alias, "service", "restart")).pid, started.pid);
+    const team = await ok(alias, "upsert-entity", "team:example", "--entity-type", "Team", "--name", "Example");
+    assert.equal(team.entity_type, "Team");
+    assert.equal(await readFile(yaml, "utf8"), changed);
+    await assert.rejects(stat(`${alias}.ontology.yaml`), { code: "ENOENT" });
+
+    const packaged = fileURLToPath(new URL("../src/ontology.yaml", import.meta.url));
+    assert.equal((await ok(alias, "--ontology", packaged, "schema")).entities.Team, undefined);
+    await writeFile(`${bad}.ontology.yaml`, "version: [");
+    const invalid = await call(bad, "service", "start");
+    assert.equal(invalid.code, 1);
+    assert.match(invalid.stderr, /Invalid ontology/);
+    assert.equal(await readFile(`${bad}.ontology.yaml`, "utf8"), "version: [");
+    await assert.rejects(stat(bad), { code: "ENOENT" });
+  } finally { await stopService(db); await stopService(bad); await rm(dir, { recursive: true, force: true }); }
+});
+
 test("CLI explorer explicitly opts in, supports URL-only mode, and does not replace private owners", { timeout: 60_000 }, async () => {
   const dir = await mkdtemp(join(tmpdir(), "mnemos-cli-explorer-"));
   const db = join(dir, "graph.lbug"), privateDb = join(dir, "private.lbug");

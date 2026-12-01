@@ -1,16 +1,33 @@
 import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
-import { rename, rm, writeFile } from "node:fs/promises";
+import { link, lstat, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { GraphStore } from "./store.js";
 import { embedLocally } from "./embeddings.js";
 import { ONTOLOGY, type GraphInput } from "./ontology.js";
 import { toolInputError } from "./tool-contract.js";
-import { fingerprint } from "./config.js";
+import { defaultOntologyPath, fingerprint, loadDatabaseOntology } from "./config.js";
+import { mnemosEnv } from "./env.js";
+import { adjacentOntologyPath } from "./paths.js";
 import { createExplorerHandler, explorerPaths } from "./explorer.js";
 import { descriptorPath, explorerEnabled, IDLE_MS, readEndpoint, semanticEnabled, SEMANTIC_TIMEOUT_MS, SERVICE_VERSION, servicePort, startupLock, type ServiceEndpoint } from "./service-protocol.js";
 
+async function seedOntology(database: string) {
+  const target = adjacentOntologyPath(database);
+  try { await lstat(target); return; }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
+  const temporary = await mkdtemp(join(dirname(database), ".mnemos-ontology-"));
+  try {
+    const yaml = join(temporary, "ontology.yaml");
+    await writeFile(yaml, await readFile(defaultOntologyPath), { mode: 0o600, flag: "wx" });
+    // Publish the complete file without replacing a user's concurrent creation.
+    try { await link(yaml, target); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error; }
+  } finally { await rm(temporary, { recursive: true, force: true }); }
+}
+
 /** Shared read-only browser UI plus token-protected fixed-action API, all loopback-only. */
-export async function startService(path: string, idleMs = IDLE_MS, port = servicePort(), startupSignal?: AbortSignal) {
+export async function startService(path: string, idleMs = IDLE_MS, port = servicePort(), startupSignal?: AbortSignal, seedDefault = false) {
   startupSignal?.throwIfAborted();
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid knowledge graph service port");
   const semantic = semanticEnabled();
@@ -93,6 +110,13 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
     });
     endpoint.port = (server.address() as import("node:net").AddressInfo).port;
     startupSignal?.throwIfAborted();
+    if (seedDefault) {
+      await seedOntology(path);
+      if (fingerprint(loadDatabaseOntology(path)) !== fingerprint(graph.ontology)) {
+        throw new Error("Knowledge graph ontology changed during startup; reload before starting the service");
+      }
+      startupSignal?.throwIfAborted();
+    }
     await writeFile(temporary, JSON.stringify(endpoint), { mode: 0o600, flag: "wx" });
     startupSignal?.throwIfAborted();
     await rename(temporary, descriptorPath(path));
@@ -135,7 +159,7 @@ export async function runService(path: string, expectedOntology: string | undefi
     if (fingerprint(ONTOLOGY) !== expectedOntology) {
       throw new Error("Knowledge graph ontology changed since the client loaded it; reload before starting the service");
     }
-    const service = await startService(path, IDLE_MS, servicePort(), startupSignal);
+    const service = await startService(path, IDLE_MS, servicePort(), startupSignal, mnemosEnv("ONTOLOGY") === undefined);
     const stop = () => { void service.close().then(() => process.exit(0), () => process.exit(1)); };
     process.on("SIGTERM", stop);
     process.on("SIGINT", stop);

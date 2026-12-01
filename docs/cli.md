@@ -28,6 +28,8 @@ owner. Use `--db FILE` and `--ontology FILE` to override the corresponding
 [environment settings](operations.md#shared-configuration-and-coexistence)
 before the CLI loads the ontology. `--help` works without valid settings or an
 ontology; `schema` validates the configured ontology without opening storage.
+By default the owner creates an editable `<database>.ontology.yaml` at startup
+from the built-in definitions, unless the file already exists.
 
 ### Manage the shared service
 

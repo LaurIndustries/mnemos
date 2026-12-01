@@ -30,7 +30,7 @@ a database must agree on the ontology, port, and explorer settings.
 | Setting | Default | Use it to… |
 | --- | --- | --- |
 | `MNEMOS_DB` | `~/.pi/agent/knowledge-graph/graph.lbug` | Select a database; use an absolute path across hosts. |
-| `MNEMOS_ONTOLOGY` | Packaged YAML | Select a complete [ontology](ontology.md). Relative paths use the process working directory. The edit tool requires an absolute path. |
+| `MNEMOS_ONTOLOGY` | `<database>.ontology.yaml` | Override the adjacent [ontology](ontology.md), which is created from built-in definitions at first service startup. Relative overrides use the process working directory; the edit tool requires overrides to be absolute. |
 | `MNEMOS_PORT` | `7450` | Change the loopback port. `0` requests an ephemeral port. |
 | `MNEMOS_EXPLORER` | Off | Set to `1` to serve the unauthenticated, read-only explorer. |
 | `MNEMOS_SEMANTIC` | On | Set to `0` before starting the owner to disable [local semantic search](cli.md#semantic-search). |
@@ -141,7 +141,8 @@ ports, switching explorer or semantic search settings, or applying an ontology u
    agent session is not enough.
 2. Copy the database and its LadybugDB companion files, including the adjacent
    `<database>.ontology.json` compatibility manifest. Preserve the matching
-   ontology YAML. Do not copy
+   `<database>.ontology.yaml` (or the explicit ontology override). If renaming
+   the database, rename the adjacent YAML to match. Do not copy
    `.service.json` or `.service-start.lock` artifacts.
 3. Restore into a separate path first and verify it with the matching ontology.
    Use a separate port (or `0`) while testing the restore. Never modify the

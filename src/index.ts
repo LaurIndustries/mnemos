@@ -32,8 +32,8 @@ export default function knowledgeGraph(pi: ExtensionAPI) {
     label: "Edit Mnemos Ontology",
     description: ontologyEditTool.description,
     parameters: ontologyEditTool.inputSchema,
-    async execute(_id, input, signal) {
-      return { ...await executeOntologyEdit(input, signal), details: {} };
+    async execute(_id, input, signal, _onUpdate, ctx) {
+      return { ...await executeOntologyEdit(input, signal, ctx.cwd), details: {} };
     },
   });
 

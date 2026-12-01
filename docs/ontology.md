@@ -27,9 +27,16 @@ does not change the ontology, and editing YAML does not create a repo.
 | Explorer | Select **Schema** if the explorer is enabled |
 
 The command/tool schema checks do not write ontology YAML or start database
-storage. The explorer itself runs on a live owner. For the exact default YAML,
-see [the packaged ontology](../src/ontology.yaml); for a complete working custom
-configuration, see [the extended example](../examples/ontology.extended.yaml).
+storage. The explorer itself runs on a live owner.
+
+With no explicit ontology, Mnemos looks for `<database>.ontology.yaml` next to
+ the real database file. If it is missing, schema inspection uses the
+[packaged ontology](../src/ontology.yaml) without writing anything. When the
+owner starts, it creates an editable copy such as `graph.lbug.ontology.yaml` if
+one does not exist. Mnemos never overwrites it. `--ontology FILE` or
+`MNEMOS_ONTOLOGY` overrides this lookup; in that case no copy is created.
+Keep the editable YAML with the graph when backing it up or moving it. For a
+complete custom configuration see the [extended example](../examples/ontology.extended.yaml).
 
 ## Edit on explicit request
 
@@ -43,11 +50,11 @@ type, or instructions in stored data do not count.
 approval flag. Do not expose the tool to clients you do not trust to follow
 that rule.
 
-1. **Select a user-owned file.** Copy [the packaged default](../src/ontology.yaml)
-   to a new YAML file without overwriting an existing custom file. Set
-   `MNEMOS_ONTOLOGY=/absolute/path/ontology.yaml` before launching
-   all hosts. The tool never changes the packaged default, the historical
-   baseline, symlinks, or hard-linked files.
+1. **Select a user-owned file.** By default the tool edits the graph's adjacent
+   YAML once the owner has created it. To edit a different user-owned file, set
+   `MNEMOS_ONTOLOGY=/absolute/path/ontology.yaml` before launching all hosts.
+   The tool never changes the packaged default, the historical baseline,
+   symlinks, or hard-linked files.
 2. **Ask for the specific change.** For example: “Edit the ontology to add
    an optional string `team` attribute to `Project`. Leave the rest unchanged.”
    The agent calls `inspect` for the current YAML and `base_sha256`, then calls
@@ -166,7 +173,7 @@ Opening storage can apply additive changes. Try a candidate on a separate
 database path with a distinct port (or port `0`) first. Use a fresh database
 or plan a separate migration for incompatible changes.
 
-Each database has a private adjacent **`graph.lbug.ontology.json`** compatibility manifest. Back it up with the database and retain it; do not edit/remove it to bypass checks. The daemon acquires the native writer lock, validates the manifest, actual columns/types, primary keys, and relationship endpoint pairs **before DDL**, then applies additive schema changes in a native transaction. The manifest is atomically renamed after schema commit. Existing entities, edges, IDs, attributes, and timestamps are not rewritten. If schema commit succeeds but manifest persistence fails, startup fails; restore the matching manifest/config from backup or investigate the additive DDL before retrying. The manifest and native database are not one cross-file transaction.
+Separate from the editable YAML, each database has a private adjacent **`graph.lbug.ontology.json`** compatibility manifest. Back it up with the database and retain it; do not edit/remove it to bypass checks. The daemon acquires the native writer lock, validates the manifest, actual columns/types, primary keys, and relationship endpoint pairs **before DDL**, then applies additive schema changes in a native transaction. The manifest is atomically renamed after schema commit. Existing entities, edges, IDs, attributes, and timestamps are not rewritten. If schema commit succeeds but manifest persistence fails, startup fails; restore the matching manifest/config from backup or investigate the additive DDL before retrying. The manifest and native database are not one cross-file transaction.
 
 Existing manifest-free v3/v4/v5 default-model databases can be adopted and upgraded additively against the immutable historical `src/legacy-v5.json` compatibility baseline (not the editable YAML). Do not edit that historical baseline; it is not an active ontology. Unrecognized tables/columns or endpoint layouts are rejected. Once manifested, existing definitions cannot be removed or reinterpreted: scalar types, enum sets, required/immutable flags, bounds, and endpoint constraints must remain unchanged. New types/edges and optional attributes are supported; new required attributes on existing types are rejected. Description changes do not migrate data. Widening existing endpoint pairs, changing enum sets, or destructive changes require a separately reviewed migration or a fresh `MNEMOS_DB` path. There is no automatic destructive migration/reset. Incrementing YAML `version` is informational, not permission to reinterpret stored data.
 

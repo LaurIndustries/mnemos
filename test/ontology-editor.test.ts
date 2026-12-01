@@ -110,6 +110,33 @@ test("shared ontology editor changes only the configured YAML, without a UI", as
   }
 });
 
+test("the editor uses the adjacent ontology by default and never creates storage", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-default-editor-"));
+  const previous = { ontology: process.env.MNEMOS_ONTOLOGY, db: process.env.MNEMOS_DB };
+  try {
+    delete process.env.MNEMOS_ONTOLOGY;
+    process.env.MNEMOS_DB = "graph.lbug";
+    const target = join(dir, "graph.lbug.ontology.yaml");
+    const inspect = () => executeOntologyEdit({ action: "inspect" }, undefined, dir);
+    await assert.rejects(inspect(), /Start the graph owner to create it/);
+    assert.deepEqual(await readdir(dir), []);
+    const yaml = await readFile(defaultOntologyPath, "utf8");
+    await writeFile(target, yaml, { mode: 0o600 });
+    const snapshot = JSON.parse((await inspect()).content[0]!.text);
+    assert.equal(snapshot.path, target);
+    const next = yaml + "\n# Edited adjacent ontology\n";
+    const saved = await executeOntologyEdit({ action: "apply", base_sha256: snapshot.base_sha256, yaml: next }, undefined, dir);
+    assert.equal(JSON.parse(saved.content[0]!.text).applied, true);
+    assert.equal(await readFile(target, "utf8"), next);
+    assert.deepEqual(await readdir(dir), ["graph.lbug.ontology.yaml"]);
+  } finally {
+    for (const [env, value] of [["MNEMOS_ONTOLOGY", previous.ontology], ["MNEMOS_DB", previous.db]] as const) {
+      if (value === undefined) delete process.env[env]; else process.env[env] = value;
+    }
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("editor can apply keyword-like identifiers that a fresh native owner can use", async () => {
   const dir = await mkdtemp(join(tmpdir(), "mnemos-editor-native-"));
   const path = join(dir, "ontology.yaml"), db = join(dir, "graph.lbug");

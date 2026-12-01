@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, openSync, readFileSync, readSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
 import { parseDocument } from "yaml";
 import { mnemosEnv } from "./env.js";
+import { adjacentOntologyPath, canonicalDatabasePath, databasePath } from "./paths.js";
 
 export interface Attribute { type: "string" | "number" | "boolean"; enum?: string[]; maxLength?: number; required?: boolean; immutable?: boolean; description?: string }
 export interface Endpoint { entity_type: string | string[]; [attribute: string]: unknown }
@@ -92,13 +93,39 @@ export function parseOntology(source: string): Ontology {
 }
 export function loadOntology(path?: string): Ontology {
   const configured = mnemosEnv("ONTOLOGY");
-  const target = resolve(path ?? configured ?? defaultOntologyPath);
+  if (path === undefined && configured === undefined) return loadDatabaseOntology(databasePath(process.cwd()));
+  const target = resolve(path ?? configured!);
   const source = readFileSync(target, "utf8");
   if (target !== legacyOntologyPath) return parseOntology(source);
   // Keep the immutable historical baseline readable, without exposing its old prose field.
   const value = parseSource(source);
   delete value.rules;
   return deepFreeze(validateOntology(value));
+}
+/** Missing sidecars use the bundled schema until the owner creates an editable copy. */
+export function loadDatabaseOntology(database: string, configured = mnemosEnv("ONTOLOGY")): Ontology {
+  if (configured !== undefined) return loadOntology(configured);
+  const target = adjacentOntologyPath(canonicalDatabasePath(database));
+  let fd: number;
+  try { fd = openSync(target, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return loadOntology(defaultOntologyPath);
+    throw error;
+  }
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile()) throw new Error(`Expected a regular ontology file: ${target}`);
+    if (info.size > ONTOLOGY_MAX_BYTES) fail("configuration exceeds 128 KiB");
+    const bytes = Buffer.alloc(ONTOLOGY_MAX_BYTES + 1);
+    let size = 0;
+    while (size < bytes.length) {
+      const count = readSync(fd, bytes, size, bytes.length - size, null);
+      if (!count) break;
+      size += count;
+    }
+    if (size > ONTOLOGY_MAX_BYTES) fail("configuration exceeds 128 KiB");
+    return parseOntology(bytes.toString("utf8", 0, size));
+  } finally { closeSync(fd); }
 }
 export function deepFreeze<T>(value: T): T { if (value && typeof value === "object") { Object.values(value).forEach(deepFreeze); Object.freeze(value); } return value; }
 function canonical(value: any): any { return Array.isArray(value) ? value.map(canonical) : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map(k => [k, canonical(value[k])])) : value; }

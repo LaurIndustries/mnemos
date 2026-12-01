@@ -1,9 +1,10 @@
-import { lstat, mkdir, readFile, realpath } from "node:fs/promises";
-import { basename, dirname, join, resolve } from "node:path";
+import { mkdir, readFile } from "node:fs/promises";
+import { dirname, resolve } from "node:path";
 import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import lockfile from "proper-lockfile";
 import { mnemosEnv } from "./env.js";
+import { canonicalDatabasePath } from "./paths.js";
 
 // v5 requires an explicit opt-in before serving the unauthenticated explorer.
 export const SERVICE_VERSION = 6;
@@ -30,20 +31,7 @@ export const descriptorPath = (path: string) => `${path}.service.json`;
 export async function canonicalDatabase(path: string, { createParent = true } = {}): Promise<string> {
   path = resolve(path);
   if (createParent) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
-  try { return await realpath(path); }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    const entry = await lstat(path).catch(error => {
-      if (error.code !== "ENOENT") throw error;
-      return undefined;
-    });
-    if (entry?.isSymbolicLink()) throw new Error(`Database path is a dangling symlink: ${path}`);
-    try { return join(await realpath(dirname(path)), basename(path)); }
-    catch (error) {
-      if (!createParent && (error as NodeJS.ErrnoException).code === "ENOENT") return path;
-      throw error;
-    }
-  }
+  return canonicalDatabasePath(path);
 }
 
 export async function readEndpoint(path: string): Promise<ServiceEndpoint | undefined> {

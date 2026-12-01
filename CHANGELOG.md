@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.6.1]
+
+- Create an editable `<database>.ontology.yaml` from the bundled defaults on
+  first service startup when no ontology override is set. Existing YAML is never
+  overwritten.
+
 ## [0.6.0]
 
 - Added CLI `service start`, `status`, `stop`, and `restart` commands, with

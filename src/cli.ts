@@ -25,7 +25,7 @@ Config: --db FILE overrides MNEMOS_DB; relative paths use cwd.
         Default: $PI_CODING_AGENT_DIR/knowledge-graph/graph.lbug
         (PI_CODING_AGENT_DIR defaults to ~/.pi/agent).
         --ontology FILE overrides MNEMOS_ONTOLOGY
-        (default: packaged src/ontology.yaml).
+        (default: <database>.ontology.yaml, created from built-in definitions).
         MNEMOS_PORT selects the loopback port (default 7450; 0 is ephemeral).
         MNEMOS_EXPLORER=1 opts in to the read-only explorer.
         Local semantic search is enabled by default; MNEMOS_SEMANTIC=0 disables it.

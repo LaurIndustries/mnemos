@@ -20,7 +20,7 @@ export default {
       tools.add({
         name: ontologyEditTool.name, description: ontologyEditTool.description,
         input: ontologyEditTool.inputSchema,
-        async execute(input, context) { return executeOntologyEdit(input, context.signal); },
+        async execute(input, context) { return executeOntologyEdit(input, context.signal, ctx.location.directory); },
       });
     });
     return () => client.close();

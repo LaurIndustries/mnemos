@@ -3,18 +3,18 @@ import { rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 import { renderedSchema, type GraphInput } from "./ontology.js";
-import { defaultOntologyPath, fingerprint, loadOntology } from "./config.js";
+import { fingerprint, loadDatabaseOntology } from "./config.js";
 import { mnemosEnv } from "./env.js";
 import type { GraphSnapshot } from "./store.js";
 import { canonicalDatabase, descriptorPath, explorerEnabled, processAlive, readEndpoint, SEMANTIC_TIMEOUT_MS, SERVICE_VERSION, servicePort, serviceRequest, startupLock, type ServiceEndpoint } from "./service-protocol.js";
 
-async function launch(path: string, ontologyPath: string, expectedOntology: string, explorer: boolean, signal: AbortSignal): Promise<ServiceEndpoint> {
+async function launch(path: string, ontologyPath: string | undefined, expectedOntology: string, explorer: boolean, signal: AbortSignal): Promise<ServiceEndpoint> {
   signal.throwIfAborted();
   const child = fork(fileURLToPath(new URL("./service-bootstrap.mjs", import.meta.url)), [path, expectedOntology], {
     detached: true, stdio: ["ignore", "ignore", "ignore", "ipc"], execArgv: [],
     // Bun hosts must never load Ladybug's Node native binding in-process.
     execPath: mnemosEnv("NODE") ?? ((process.versions as Record<string, string>).bun ? "node" : process.execPath),
-    env: {...process.env, MNEMOS_ONTOLOGY: ontologyPath, MNEMOS_EXPLORER: explorer ? "1" : "0"},
+    env: {...process.env, MNEMOS_DB: path, MNEMOS_ONTOLOGY: ontologyPath, MNEMOS_EXPLORER: explorer ? "1" : "0"},
   });
   const exited = new Promise<void>(resolve => child.once("close", () => resolve()));
   try {
@@ -74,9 +74,11 @@ export class SharedGraphStore {
   private controllers = new Set<AbortController>();
 
   readonly ontology;
-  readonly ontologyPath: string;
-  constructor(path: string, ontologyPath = mnemosEnv("ONTOLOGY") ?? defaultOntologyPath) {
-    this.path = resolve(path); this.ontologyPath = resolve(ontologyPath); this.ontology = loadOntology(this.ontologyPath);
+  readonly ontologyPath?: string;
+  constructor(path: string, ontologyPath = mnemosEnv("ONTOLOGY")) {
+    this.path = resolve(path);
+    if (ontologyPath !== undefined) this.ontologyPath = resolve(ontologyPath);
+    this.ontology = loadDatabaseOntology(this.path, this.ontologyPath);
   }
 
   private async endpoint(signal: AbortSignal, { optIn = false } = {}): Promise<ServiceEndpoint> {

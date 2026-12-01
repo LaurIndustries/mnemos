@@ -56,6 +56,9 @@ try {
   assert.equal(started.state, 'running');
   assert.equal(started.semantic, true);
   assert.deepEqual(JSON.parse(cli('service', 'status')), started);
+  const sidecar = process.env.MNEMOS_DB + '.ontology.yaml';
+  const ontology = await readFile(base + 'src/ontology.yaml', 'utf8');
+  assert.equal(await readFile(sidecar, 'utf8'), ontology);
   const created = await registered.execute({ action: 'upsert_entity', id: 'smoke', entity_type: 'Project', name: 'Smoke' }, { signal: new AbortController().signal });
   assert.equal(JSON.parse(created.content[0].text).name, 'Smoke');
   await client.connect(transport);
@@ -65,8 +68,11 @@ try {
   const mcpEditor = tools.tools.find(t => t.name === editor.name);
   assert.deepEqual(mcpEditor.inputSchema, editor.input);
   assert.equal(mcpEditor.description, editor.description);
-  const rejected = await client.callTool({ name: editor.name, arguments: { action: 'inspect' } });
-  assert.equal(rejected.isError, true); // The packaged ontology is never editable.
+  const inspected = await client.callTool({ name: editor.name, arguments: { action: 'inspect' } });
+  assert.ok(!inspected.isError);
+  const current = JSON.parse(inspected.content[0].text);
+  assert.equal(current.path, sidecar);
+  assert.equal(current.yaml, ontology);
   const result = await client.callTool({ name: 'knowledge_graph', arguments: { action: 'get', id: 'smoke' } });
   assert.equal(JSON.parse(result.content[0].text).name, 'Smoke');
   // Empty filtered search checks installed wiring without downloading model weights.
