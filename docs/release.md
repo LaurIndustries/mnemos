@@ -39,11 +39,11 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 2. Set the new version in `package.json` and `package-lock.json`, update the
    install examples and changelog, and push the reviewed release commit.
 3. Publish a stable GitHub Release with a tag matching the manifest, such as
-   `v0.5.0` for `0.5.0`. Drafts, prereleases, and ordinary pushes do not publish.
+   `v0.6.0` for `0.6.0`. Drafts, prereleases, and ordinary pushes do not publish.
    The workflow runs checks, packs the tagged checkout, then publishes that
    artifact from a separate OIDC-enabled job.
 4. Check the workflow conclusion and confirm the version with
-   `npm view @laurindustries/mnemos@0.5.0 version`. A GitHub Release can exist
+   `npm view @laurindustries/mnemos@0.6.0 version`. A GitHub Release can exist
    even if the npm job fails. If npm has accepted the version, do not try to
    overwrite it; use a new patch version for corrections.
 
@@ -52,12 +52,13 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 - The OpenCode adapter is type-checked against `@opencode/plugin` 2.4.3. Its
   native plugin descriptor does not need an SDK copy at runtime. Pi loads the
   same JSON Schema as the other adapters, without a bundled TypeBox copy.
-- Latest local audit for this candidate: **0** production advisories in the
-  lockfile and fresh consumer, **21 moderate** in the full development tree
-  (0 high/critical). The remaining development paths use the OpenCode SDK and
-  its pinned tooling; review [glob](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4)
-  and [minimatch](https://github.com/advisories/GHSA-g3hv-75wg-m249). Counts are
-  a snapshot, not a guarantee. No forced dependency overrides were applied.
+- The 0.6.0 local audit found **0** production advisories and **15 moderate**
+  in the full development tree (0 high/critical). The repository overrides
+  `cross-spawn` to 7.1.2 to replace the SDKs' vulnerable pin. The remaining
+  [glob](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and
+  [minimatch](https://github.com/advisories/GHSA-g3hv-75wg-m249) advisories do
+  not block 0.6.0 because they are confined to development dependencies.
+  Counts are a snapshot, not a guarantee.
 - The explorer is off by default and loopback-only. Opt in with
   `MNEMOS_EXPLORER=1` or, starting with 0.5.0,
   `knowledge-graph explorer` or Pi's `/kg`. An opted-in owner serves

@@ -47,12 +47,12 @@ the native database binary. Linux x64 is the automated release target.
 For the terminal commands, install from npm:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.5.0
+npm install -g @laurindustries/mnemos@0.6.0
 ```
 
 Pi, OpenCode, and [MCP clients](docs/mcp.md) can launch Mnemos without a global
 npm install. Upgrading from 0.3.1? [Rename your settings](docs/operations.md#rename-settings-from-031)
-before starting 0.5.0. Your database stays where it is.
+before starting 0.6.0. Your database stays where it is.
 
 | Using | Start here |
 | --- | --- |
@@ -64,8 +64,9 @@ before starting 0.5.0. Your database stays where it is.
 ## Know what you’re storing
 
 - **Facts, not transcripts.** Mnemos does not automatically index chats or code.
-  A stored source reference is not independently verified. Search matches text
-  and filters; it isn’t semantic or vector search.
+  A stored source reference is not independently verified. Use substring search
+  for literal matches or [local semantic search](docs/cli.md#semantic-search)
+  to find entities by meaning.
 - **Local, not cloud-synced.** Clients on the same machine share a graph when
   pointed at the same database. No external database server is required.
 - **Persistent by design.** Reloading or forking a chat does not undo graph

@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.0]
+
+- Added CLI `service start`, `status`, `stop`, and `restart` commands, with
+  verified graceful shutdown on Linux.
+
+- Added semantic entity search with on-device MiniLM inference and a
+  persistent vector cache. It is enabled by default; set `MNEMOS_SEMANTIC=0`
+  to disable it. Existing substring search is unchanged. Restart older
+  shared owners after upgrading.
+
 ## [0.5.0]
 
 - Removed the `knowledge-graph-refresh` infrastructure scanner and its dedicated

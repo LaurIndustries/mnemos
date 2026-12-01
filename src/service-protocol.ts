@@ -6,8 +6,10 @@ import lockfile from "proper-lockfile";
 import { mnemosEnv } from "./env.js";
 
 // v5 requires an explicit opt-in before serving the unauthenticated explorer.
-export const SERVICE_VERSION = 5;
+export const SERVICE_VERSION = 6;
+export const SEMANTIC_TIMEOUT_MS = 180_000;
 export const explorerEnabled = () => mnemosEnv("EXPLORER") === "1";
+export const semanticEnabled = (value = process.env.MNEMOS_SEMANTIC) => value === undefined || value === "1";
 // Keep the shared browser URL available; explicit positive values are used by idle tests.
 export const IDLE_MS = 0;
 // 7432 is reserved for pi-extensible-workflows' trajectory server.
@@ -25,9 +27,9 @@ export interface ServiceEndpoint { version: number; database: string; pid: numbe
 export const descriptorPath = (path: string) => `${path}.service.json`;
 
 /** Resolve aliases before choosing the service identity, including new databases. */
-export async function canonicalDatabase(path: string): Promise<string> {
+export async function canonicalDatabase(path: string, { createParent = true } = {}): Promise<string> {
   path = resolve(path);
-  await mkdir(dirname(path), { recursive: true, mode: 0o700 });
+  if (createParent) await mkdir(dirname(path), { recursive: true, mode: 0o700 });
   try { return await realpath(path); }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
@@ -36,7 +38,11 @@ export async function canonicalDatabase(path: string): Promise<string> {
       return undefined;
     });
     if (entry?.isSymbolicLink()) throw new Error(`Database path is a dangling symlink: ${path}`);
-    return join(await realpath(dirname(path)), basename(path));
+    try { return join(await realpath(dirname(path)), basename(path)); }
+    catch (error) {
+      if (!createParent && (error as NodeJS.ErrnoException).code === "ENOENT") return path;
+      throw error;
+    }
   }
 }
 

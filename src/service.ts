@@ -2,17 +2,19 @@ import { createServer } from "node:http";
 import { randomBytes } from "node:crypto";
 import { rename, rm, writeFile } from "node:fs/promises";
 import { GraphStore } from "./store.js";
+import { embedLocally } from "./embeddings.js";
 import { ONTOLOGY, type GraphInput } from "./ontology.js";
 import { toolInputError } from "./tool-contract.js";
 import { fingerprint } from "./config.js";
 import { createExplorerHandler, explorerPaths } from "./explorer.js";
-import { descriptorPath, explorerEnabled, IDLE_MS, readEndpoint, SERVICE_VERSION, servicePort, startupLock, type ServiceEndpoint } from "./service-protocol.js";
+import { descriptorPath, explorerEnabled, IDLE_MS, readEndpoint, semanticEnabled, SEMANTIC_TIMEOUT_MS, SERVICE_VERSION, servicePort, startupLock, type ServiceEndpoint } from "./service-protocol.js";
 
 /** Shared read-only browser UI plus token-protected fixed-action API, all loopback-only. */
 export async function startService(path: string, idleMs = IDLE_MS, port = servicePort(), startupSignal?: AbortSignal) {
   startupSignal?.throwIfAborted();
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("Invalid knowledge graph service port");
-  const graph = new GraphStore(path);
+  const semantic = semanticEnabled();
+  const graph = new GraphStore(path, ONTOLOGY, semantic ? embedLocally : undefined);
   const token = randomBytes(24).toString("hex");
   let active = 0;
   let lastUse = Date.now();
@@ -38,7 +40,7 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
     if (req.headers.host !== `127.0.0.1:${endpoint.port}` || req.headers.origin ||
         req.headers.authorization !== `Bearer ${token}`) { reply(403, { error: "Forbidden" }); return; }
     if (req.url === "/health" && req.method === "GET") {
-      lastUse = Date.now(); reply(200, { version: SERVICE_VERSION, database: path, pid: process.pid, explorer: !!browser, ontology: fingerprint(graph.ontology) }); return;
+      lastUse = Date.now(); reply(200, { version: SERVICE_VERSION, database: path, pid: process.pid, explorer: !!browser, semantic, ontology: fingerprint(graph.ontology) }); return;
     }
     if (!((req.url === "/execute" && req.method === "POST") || (req.url === "/snapshot" && req.method === "GET"))) {
       reply(404, { error: "Not found" }); return;
@@ -63,6 +65,7 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
         const inputError = toolInputError(input);
         if (inputError) throw new Error(inputError);
       }
+      if (input?.action === "semantic_search") res.setTimeout(SEMANTIC_TIMEOUT_MS);
       controller.signal.throwIfAborted();
       const data = input ? await graph.execute(input, controller.signal) : await graph.snapshot(controller.signal);
       reply(200, data);

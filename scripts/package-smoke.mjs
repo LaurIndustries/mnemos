@@ -24,7 +24,7 @@ try {
   npm(['install', '--omit=dev', '--include=optional', '--no-audit', '--no-fund', tarball], temp);
   const source = await import('node:fs/promises').then(fs => fs.readFile(join(root, 'scripts/package-smoke-worker.mjs'), 'utf8'));
   await writeFile(join(temp, 'smoke.mjs'), source);
-  const result = spawnSync(process.execPath, ['smoke.mjs'], { cwd: temp, encoding: 'utf8', timeout: 90000, env: { ...process.env, MNEMOS_DB: join(temp, 'graph.lbug'), MNEMOS_ONTOLOGY: join(temp, 'node_modules/@laurindustries/mnemos/src/ontology.yaml'), MNEMOS_PORT: '0', MNEMOS_EXPLORER: '0' } });
+  const result = spawnSync(process.execPath, ['smoke.mjs'], { cwd: temp, encoding: 'utf8', timeout: 90000, env: { ...process.env, MNEMOS_DB: join(temp, 'graph.lbug'), MNEMOS_ONTOLOGY: join(temp, 'node_modules/@laurindustries/mnemos/src/ontology.yaml'), MNEMOS_PORT: '0', MNEMOS_EXPLORER: '0', MNEMOS_SEMANTIC: undefined, XDG_CACHE_HOME: join(temp, 'cache') } });
   if (result.status !== 0) throw new Error(result.stdout + result.stderr + (result.error ?? ''));
   console.log(result.stdout.trim());
   const cli = process.env.npm_execpath;

@@ -13,7 +13,7 @@ need to download a browser binary.
 Install the CLI and stdio MCP server on your `PATH`:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.5.0
+npm install -g @laurindustries/mnemos@0.6.0
 ```
 
 For a project-local install, omit `-g` and run the CLI using
@@ -60,7 +60,7 @@ using your normal graph.
 ## Connect Pi
 
 ```bash
-pi install npm:@laurindustries/mnemos@0.5.0
+pi install npm:@laurindustries/mnemos@0.6.0
 ```
 
 Use one active installation. `--local` puts the installation in a trusted
@@ -77,7 +77,7 @@ that session. See [explorer privacy and operation](operations.md#graph-explorer)
 Add Mnemos to the native `plugins` array in your OpenCode 2 configuration:
 
 ```json
-{ "plugins": ["@laurindustries/mnemos@0.5.0"] }
+{ "plugins": ["@laurindustries/mnemos@0.6.0"] }
 ```
 
 Do not also declare an auto-discovered wrapper. OpenCode 1 is not supported.
@@ -126,7 +126,7 @@ To test a package archive instead, run `npm pack` in the checkout, then install
 the resulting archive in a separate project:
 
 ```bash
-npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.5.0.tgz
+npm install /absolute/path/to/mnemos/laurindustries-mnemos-0.6.0.tgz
 ```
 
 Next: [learn how the graph works](ontology.md) or [see the tool and CLI reference](cli.md).

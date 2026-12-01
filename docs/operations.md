@@ -33,6 +33,7 @@ a database must agree on the ontology, port, and explorer settings.
 | `MNEMOS_ONTOLOGY` | Packaged YAML | Select a complete [ontology](ontology.md). Relative paths use the process working directory. The edit tool requires an absolute path. |
 | `MNEMOS_PORT` | `7450` | Change the loopback port. `0` requests an ephemeral port. |
 | `MNEMOS_EXPLORER` | Off | Set to `1` to serve the unauthenticated, read-only explorer. |
+| `MNEMOS_SEMANTIC` | On | Set to `0` before starting the owner to disable [local semantic search](cli.md#semantic-search). |
 | `MNEMOS_NODE` | Host Node executable, or `node` on `PATH` under Bun | Select the Node executable that runs the database owner. |
 | `PI_CODING_AGENT_DIR` | `~/.pi/agent` | Change the root for the default database in every host, even without Pi installed. |
 
@@ -117,22 +118,22 @@ inspection alone does not start it. Starting the explorer from the CLI or
 starting an opted-in Pi session can also start the owner. Closing a session closes only that client;
 the owner stays up without an idle timeout or automatic indexing.
 
-To stop an owner deliberately:
+On Linux, use `knowledge-graph service status` to check the selected owner and
+`knowledge-graph service stop` to stop it. Add `--db FILE` for a non-default
+database. Before stopping or restarting, pause other clients so they don't
+automatically start another owner. Wait for `service stop` to finish before
+copying the database. See the [CLI lifecycle commands](cli.md#manage-the-shared-service).
 
-1. Coordinate with other clients so they stop making
-   requests. Stop new sessions from starting the same owner during maintenance.
-2. Locate `<database>.service.json` beside the database. Verify that its `pid`
-   belongs to the expected Mnemos owner. Don't print or share the descriptor:
-   it also contains a bearer token.
-3. On the Linux release target, send that PID `SIGTERM` (for example,
-   `kill -TERM <verified-pid>`). Wait for the owner to exit and its descriptor
-   to disappear before copying files or starting a new owner.
+If the CLI can't verify a live owner, it will not signal it. If you need to
+stop it manually, independently verify that the PID in `<database>.service.json`
+belongs to the expected Mnemos process before sending `SIGTERM`. Don't share
+the descriptor; it contains the owner's bearer token.
 
 If a process is dead, the next request can recover its stale descriptor. Mnemos
 will not kill a live but unresponsive owner or bypass LadybugDB's writer lock.
 An atomic startup lock with heartbeat and stale recovery prevents competing
 owners from starting at the same time. Coordinate a shutdown before changing
-ports, switching explorer settings, or applying an ontology upgrade.
+ports, switching explorer or semantic search settings, or applying an ontology upgrade.
 
 ## Back up and restore
 
@@ -146,6 +147,15 @@ ports, switching explorer settings, or applying an ontology upgrade.
    Use a separate port (or `0`) while testing the restore. Never modify the
    compatibility manifest to force a schema change.
 
+## Semantic search cache
+
+The owner caches verified model files under `$XDG_CACHE_HOME/mnemos/models`
+(or `~/.cache/mnemos/models`). Per-entity vectors are stored separately beside
+the graph in `<database>.embeddings/`. Treat them as derived graph data, not
+anonymized content. They are not required for a backup or relocation. With the
+owner stopped, you can delete either cache; it will be rebuilt on demand.
+Entity updates and deletes invalidate that entity's cached vector.
+
 ## Service limits
 
 | Area | Limit or behavior |
@@ -153,7 +163,7 @@ ports, switching explorer settings, or applying an ontology upgrade.
 | Network | Binds only to `127.0.0.1`. Explorer requests check Host and Origin and use a restrictive content security policy. Private tool API requests require the exact Host and bearer token and reject browser Origin headers. |
 | API | Fixed graph actions, bounded snapshots, and health. No raw Cypher, arbitrary database paths, or shutdown endpoint. The private request body is capped at 128 KiB and the active queue at 128 requests. |
 | Credentials | Owner discovery metadata (`<database>.service.json`) is written with mode `0600` and contains the PID, port, protocol version, and bearer token. Treat it as a credential. |
-| Timeouts | Native queries have a five-second timeout. The client request deadline is 30 seconds. Cancellation is checked before work and commit, but cannot immediately interrupt a native query or roll back a committed mutation. |
+| Timeouts | Native queries have a five-second timeout. The client request deadline is 30 seconds (180 seconds for semantic search). Cancellation is checked before work and commit, but cannot immediately interrupt a native query or roll back a committed mutation. |
 | Retries | Mutations are not automatically retried. If a response is lost, check whether it committed before issuing the write again. |
 | Memory and output | The native buffer pool is capped at 256 MiB with two query threads; that is not a total process memory cap. Graph tool text is capped at 40 KiB/1,500 lines and marked when clipped. CLI JSON is not clipped. |
 

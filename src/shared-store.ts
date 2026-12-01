@@ -6,7 +6,7 @@ import { renderedSchema, type GraphInput } from "./ontology.js";
 import { defaultOntologyPath, fingerprint, loadOntology } from "./config.js";
 import { mnemosEnv } from "./env.js";
 import type { GraphSnapshot } from "./store.js";
-import { canonicalDatabase, descriptorPath, explorerEnabled, processAlive, readEndpoint, SERVICE_VERSION, servicePort, serviceRequest, startupLock, type ServiceEndpoint } from "./service-protocol.js";
+import { canonicalDatabase, descriptorPath, explorerEnabled, processAlive, readEndpoint, SEMANTIC_TIMEOUT_MS, SERVICE_VERSION, servicePort, serviceRequest, startupLock, type ServiceEndpoint } from "./service-protocol.js";
 
 async function launch(path: string, ontologyPath: string, expectedOntology: string, explorer: boolean, signal: AbortSignal): Promise<ServiceEndpoint> {
   signal.throwIfAborted();
@@ -133,7 +133,7 @@ export class SharedGraphStore {
       combined.throwIfAborted();
       const endpoint = await this.endpoint(combined);
       combined.throwIfAborted();
-      return await serviceRequest(endpoint, route, input, combined);
+      return await serviceRequest(endpoint, route, input, combined, input?.action === "semantic_search" ? SEMANTIC_TIMEOUT_MS : undefined);
     } finally { this.controllers.delete(controller); }
   }
 
@@ -143,6 +143,12 @@ export class SharedGraphStore {
     // Schema inspection does not create directories or start a process.
     if (input.action === "schema") return renderedSchema(this.ontology);
     return this.request("/execute", input, signal);
+  }
+
+  /** Explicit CLI startup uses the same locking and checks as on-demand startup. */
+  async start(signal: AbortSignal): Promise<void> {
+    if (this.closed) throw new Error("Knowledge graph is closed");
+    await this.endpoint(signal);
   }
 
   snapshot(): Promise<GraphSnapshot> { return this.request("/snapshot") as Promise<GraphSnapshot>; }

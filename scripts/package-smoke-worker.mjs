@@ -14,6 +14,8 @@ assert.throws(() => require.resolve('@earendil-works/pi-coding-agent'));
 assert.equal(typeof GraphClient, 'function');
 assert.throws(() => require.resolve('@opencode/plugin'));
 assert.throws(() => require.resolve('typebox'));
+assert.equal(typeof (await import('onnxruntime-web/wasm')).InferenceSession.create, 'function');
+assert.equal(typeof (await import('@huggingface/tokenizers')).Tokenizer, 'function');
 const base = 'node_modules/@laurindustries/mnemos/';
 for (const file of ['src/ontology.yaml', 'src/legacy-v5.json', 'src/web/app.js', 'src/web/index.html', 'src/web/style.css', 'src/web/mnemos-logo.svg', 'src/web/mnemos-icon.svg', 'src/web/mnemos-icon-32.png', 'docs/assets/mnemos-readme.svg', 'LICENSE', 'CHANGELOG.md', 'docs/release.md', 'examples/ontology.extended.yaml']) await access(base + file);
 const meta = JSON.parse(await readFile(base + 'package.json', 'utf8'));
@@ -50,6 +52,10 @@ async function stopOwner() {
   assert.fail('isolated owner must stop before temporary files are removed');
 }
 try {
+  const started = JSON.parse(cli('service', 'start'));
+  assert.equal(started.state, 'running');
+  assert.equal(started.semantic, true);
+  assert.deepEqual(JSON.parse(cli('service', 'status')), started);
   const created = await registered.execute({ action: 'upsert_entity', id: 'smoke', entity_type: 'Project', name: 'Smoke' }, { signal: new AbortController().signal });
   assert.equal(JSON.parse(created.content[0].text).name, 'Smoke');
   await client.connect(transport);
@@ -63,6 +69,9 @@ try {
   assert.equal(rejected.isError, true); // The packaged ontology is never editable.
   const result = await client.callTool({ name: 'knowledge_graph', arguments: { action: 'get', id: 'smoke' } });
   assert.equal(JSON.parse(result.content[0].text).name, 'Smoke');
+  // Empty filtered search checks installed wiring without downloading model weights.
+  assert.deepEqual(JSON.parse(cli('semantic-search', '--query', 'a search', '--entity-type', 'Repo')), { matches: [], limit: 20 });
+  await assert.rejects(access(process.env.XDG_CACHE_HOME), { code: 'ENOENT' });
 
   const endpoint = JSON.parse(await readFile(process.env.MNEMOS_DB + '.service.json', 'utf8'));
   const page = await fetch(`http://127.0.0.1:${endpoint.port}/`);
@@ -70,7 +79,8 @@ try {
   assert.equal((await fetch(`http://127.0.0.1:${endpoint.port}/api/graph`)).status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${endpoint.port}/cytoscape.js`)).status, 404);
 
-  await stopOwner();
+  if (process.platform === 'linux') assert.equal(JSON.parse(cli('service', 'stop')).stopped, true);
+  else await stopOwner();
   const url = cli('explorer', '--url').trim();
   assert.match(url, /^http:\/\/127\.0\.0\.1:\d+\/$/);
   const get = async (path) => {

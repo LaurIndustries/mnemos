@@ -35,7 +35,7 @@ export function formatSchema(config = ONTOLOGY): string {
   for (const [k, v] of Object.entries(schema.shared_attributes)) lines.push(`- **${k}** — ${v}`);
   return lines.join("\n");
 }
-export const ACTIONS = ["schema", "upsert_entity", "upsert_edge", "get", "search", "neighbors", "delete_entity", "delete_edge"] as const;
+export const ACTIONS = ["schema", "upsert_entity", "upsert_edge", "get", "search", "semantic_search", "neighbors", "delete_entity", "delete_edge"] as const;
 export interface GraphInput {
   action: (typeof ACTIONS)[number]; id?: string; entity_type?: string; name?: string;
   kind?: RepoKind; stage?: EnvironmentStage; localPath?: string; gitlabUrl?: string; description?: string; source?: string;

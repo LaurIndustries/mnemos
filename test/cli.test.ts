@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
+import { mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -147,6 +148,100 @@ test("CLI explorer explicitly opts in, supports URL-only mode, and does not repl
     assert.equal((await fetch(`http://127.0.0.1:${privateOwner.port}/`)).status, 404);
   } finally {
     await Promise.all([stopService(db), stopService(privateDb)]);
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+test("CLI manages the selected owner and applies new settings on restart", { skip: process.platform !== "linux", timeout: 60_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-cli-service-"));
+  const parent = join(dir, "missing");
+  const db = join(parent, "graph.lbug");
+  const env = { MNEMOS_EXPLORER: "0", MNEMOS_SEMANTIC: "0" };
+  const call = (args: string[], extra: NodeJS.ProcessEnv = {}) => run(["--db", db, ...args], "", { ...env, ...extra });
+  const ok = async (args: string[], extra?: NodeJS.ProcessEnv) => {
+    const result = await call(args, extra);
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(result.stderr, "");
+    return JSON.parse(result.stdout);
+  };
+  try {
+    for (const args of [["service"], ["service", "kill"], ["service", "status", "extra"], ["service", "start", "--limit", "1"], ["service", "stop", "--input", "{}"]]) {
+      assert.equal((await call(args)).code, 2);
+    }
+    const invalidConfig = { MNEMOS_ONTOLOGY: join(dir, "absent.yaml"), MNEMOS_PORT: "invalid" };
+    assert.deepEqual(await ok(["service", "status"], invalidConfig), { state: "stopped", database: db });
+    assert.deepEqual(await ok(["service", "stop"], invalidConfig), { state: "stopped", database: db, stopped: false });
+    await assert.rejects(stat(parent), { code: "ENOENT" });
+
+    const started = await ok(["service", "start"]);
+    assert.equal(started.state, "running");
+    assert.equal(started.semantic, false);
+    assert.equal(started.explorer, false);
+    assert.equal(started.database, db);
+    assert.ok(started.port > 0);
+    assert.equal(started.token, undefined);
+    assert.deepEqual(await ok(["service", "start"]), started);
+    assert.deepEqual(await ok(["service", "status"], invalidConfig), started);
+    const alias = join(dir, "alias.lbug");
+    await symlink(db, alias);
+    const aliased = await run(["service", "status", "--db", alias], "", invalidConfig);
+    assert.equal(aliased.code, 0, aliased.stderr);
+    assert.deepEqual(JSON.parse(aliased.stdout), started);
+
+    await ok(["upsert-entity", "project:cli", "--entity-type", "Project", "--name", "Lifecycle"]);
+    const mismatch = await call(["service", "start"], { MNEMOS_SEMANTIC: "1" });
+    assert.equal(mismatch.code, 1);
+    assert.match(mismatch.stderr, /service restart/);
+    assert.equal((await call(["service", "restart"], invalidConfig)).code, 1);
+    assert.equal((await call(["service", "restart"], { MNEMOS_ONTOLOGY: invalidConfig.MNEMOS_ONTOLOGY })).code, 1);
+    assert.equal((await readEndpoint(db))?.pid, started.pid);
+    const newEnv = { MNEMOS_SEMANTIC: undefined, MNEMOS_EXPLORER: "1" };
+    const restarted = await ok(["service", "restart"], newEnv);
+    assert.notEqual(restarted.pid, started.pid);
+    assert.equal(restarted.semantic, true);
+    assert.equal(restarted.explorer, true);
+    assert.equal((await ok(["get", "project:cli"], newEnv)).name, "Lifecycle");
+    assert.deepEqual(await ok(["service", "stop"], invalidConfig), { state: "stopped", database: db, stopped: true });
+    assert.equal(await readEndpoint(db), undefined);
+  } finally { await stopService(db); await rm(dir, { recursive: true, force: true }); }
+});
+
+test("CLI refuses to signal an unverified PID even if its health metadata matches", { skip: process.platform !== "linux", timeout: 30_000 }, async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mnemos-cli-fake-owner-"));
+  const db = join(dir, "graph.lbug");
+  const unrelated = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+  const exited = new Promise(resolve => unrelated.once("exit", resolve));
+  const descriptor = { database: db, pid: unrelated.pid, version: 5, port: 0, token: "a".repeat(48) };
+  let fakeHealth = false;
+  const server = createServer((_req, res) => {
+    res.end(JSON.stringify(fakeHealth ? { database: db, pid: unrelated.pid, version: 5 } : {}));
+  });
+  try {
+    await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+    descriptor.port = (server.address() as import("node:net").AddressInfo).port;
+    await writeFile(`${db}.service.json`, JSON.stringify(descriptor));
+    const call = (action: string) => run(["service", action, "--db", db]);
+    const status = await call("status");
+    assert.equal(status.code, 0, status.stderr);
+    assert.equal(JSON.parse(status.stdout).state, "unverified");
+    assert.ok(!status.stdout.includes(descriptor.token));
+    const rejected = await call("stop");
+    assert.equal(rejected.code, 1);
+    assert.match(rejected.stderr, /no signal sent/);
+    fakeHealth = true;
+    const wrongProcess = await call("stop");
+    assert.equal(wrongProcess.code, 1);
+    assert.match(wrongProcess.stderr, /Could not verify the Mnemos owner process; no signal sent/);
+    assert.equal(unrelated.exitCode, null);
+    assert.equal(unrelated.signalCode, null);
+    unrelated.kill();
+    await exited;
+    assert.deepEqual(JSON.parse((await call("status")).stdout), { state: "stale", database: db });
+    assert.equal(JSON.parse((await call("stop")).stdout).stopped, false);
+  } finally {
+    unrelated.kill();
+    await exited;
+    await new Promise(resolve => server.close(resolve));
     await rm(dir, { recursive: true, force: true });
   }
 });

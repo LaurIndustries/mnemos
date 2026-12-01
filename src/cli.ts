@@ -1,11 +1,13 @@
 import { execFile } from "node:child_process";
 
 // Keep ontology-dependent modules behind the configuration/ help boundary.
-const commands = ["schema", "get", "search", "neighbors", "upsert-entity", "upsert-edge", "delete-entity", "delete-edge"];
+const commands = ["schema", "get", "search", "semantic-search", "neighbors", "upsert-entity", "upsert-edge", "delete-entity", "delete-edge"];
 const flags: Record<string, string> = { id: "id", "entity-type": "entity_type", name: "name", from: "from", to: "to", "edge-type": "edge_type", query: "query", limit: "limit", direction: "direction", attributes: "attributes", filters: "filters", kind: "kind", stage: "stage", "local-path": "localPath", "gitlab-url": "gitlabUrl", description: "description", source: "source" };
 const help = `Usage: knowledge-graph COMMAND [ID] [OPTIONS]
-Commands: schema, get, search, neighbors, upsert-entity, upsert-edge,
-          delete-entity, delete-edge, request, explorer
+Commands: schema, get, search, semantic-search, neighbors, upsert-entity,
+          upsert-edge, delete-entity, delete-edge, request, explorer, service
+Service: knowledge-graph service start|status|stop|restart [--db FILE] [--ontology FILE]
+         Stop/restart of a running owner performs verified, graceful shutdown on Linux.
 Explorer: knowledge-graph explorer [--url] [--db FILE] [--ontology FILE]
           Explicitly opts in to the local read-only explorer and opens a browser.
           --url starts the explorer and prints its URL without opening a browser.
@@ -26,6 +28,7 @@ Config: --db FILE overrides MNEMOS_DB; relative paths use cwd.
         (default: packaged src/ontology.yaml).
         MNEMOS_PORT selects the loopback port (default 7450; 0 is ephemeral).
         MNEMOS_EXPLORER=1 opts in to the read-only explorer.
+        Local semantic search is enabled by default; MNEMOS_SEMANTIC=0 disables it.
         MNEMOS_NODE overrides the Node executable for the shared service.
 --help / -h works without loading ontology or starting a service.
 Exit: 0 success, 2 usage/input error, 1 configuration/store error,
@@ -79,7 +82,7 @@ export async function main(argv: string[]) {
       options[key] = value;
     }
     const command = positional.shift();
-    if (command && !commands.includes(command) && command !== "request" && command !== "explorer") throw new UsageError(`Unknown command: ${command}`);
+    if (command && !commands.includes(command) && command !== "request" && command !== "explorer" && command !== "service") throw new UsageError(`Unknown command: ${command}`);
     const fields = Object.keys(options).filter(k => k in flags);
     const applyConfig = () => {
       if (options.db !== undefined) { if (!options.db) throw new UsageError("--db cannot be empty"); process.env.MNEMOS_DB = options.db; }
@@ -103,6 +106,39 @@ export async function main(argv: string[]) {
       return;
     }
     if (urlOnly) throw new UsageError("--url is only supported for explorer");
+    if (command === "service") {
+      const { serviceCommands, serviceStatus, stopOwner } = await import("./service-control.js");
+      const [action] = positional;
+      if (positional.length !== 1 || !serviceCommands.some(value => value === action) || fields.length || options.input !== undefined || human) {
+        throw new UsageError("Usage: knowledge-graph service start|status|stop|restart [--db FILE] [--ontology FILE]");
+      }
+      applyConfig();
+      signal.throwIfAborted();
+      const { databasePath } = await import("./paths.js");
+      const path = databasePath(process.cwd());
+      if (action === "status" || action === "stop") {
+        const info = await (action === "status" ? serviceStatus : stopOwner)(path, signal);
+        signal.throwIfAborted();
+        console.log(json(info));
+        return;
+      }
+      // Catch invalid port/ontology settings before disturbing a running owner.
+      const { servicePort, semanticEnabled } = await import("./service-protocol.js");
+      servicePort();
+      const { GraphClient } = await import("./api.js");
+      client = new GraphClient();
+      const store = client.getStore(process.cwd());
+      if (action === "restart") await stopOwner(path, signal);
+      await store.start(signal);
+      const info = await serviceStatus(path, signal);
+      signal.throwIfAborted();
+      if (info.state !== "running") throw new Error("Could not verify the Mnemos owner after startup; run service status");
+      if (info.semantic !== semanticEnabled()) {
+        throw new Error("The running owner does not match MNEMOS_SEMANTIC; use service restart to apply it");
+      }
+      console.log(json(info));
+      return;
+    }
     let input: unknown;
     if (options.input !== undefined || command === "request") {
       if (fields.length || positional.length) throw new UsageError("Raw input cannot be mixed with fields or IDs");

@@ -29,6 +29,27 @@ owner. Use `--db FILE` and `--ontology FILE` to override the corresponding
 before the CLI loads the ontology. `--help` works without valid settings or an
 ontology; `schema` validates the configured ontology without opening storage.
 
+### Manage the shared service
+
+```bash
+knowledge-graph service start
+knowledge-graph service status
+knowledge-graph service stop
+MNEMOS_SEMANTIC=0 knowledge-graph service restart
+```
+
+All four commands accept `--db FILE`. `start` and `restart` load the configured
+ontology (`--ontology FILE` overrides it); `status` and `stop` do not require a
+working ontology or create a database. `status` reports `running`, `stopped`,
+`stale` (the recorded process is gone), or `unverified` (the recorded process
+could not be confirmed). It never prints the owner's token.
+
+`start` reuses a compatible running owner. `stop` is a no-op if no live owner
+is recorded. On Linux, `stop` and `restart` verify the live owner and wait for
+graceful shutdown without forcing a kill. `restart` then starts the owner with
+the current settings, including `MNEMOS_SEMANTIC` and `MNEMOS_EXPLORER`.
+[Pause other clients first](operations.md#shared-service-lifecycle-and-safety).
+
 ### Start the browser explorer
 
 This command is available in Mnemos 0.5.0 and later. From source, run
@@ -103,6 +124,7 @@ search matches.
 | `schema` | — | — |
 | `get` | `id` | — |
 | `search` | — | `query`, `entity_type`, `kind`, `stage`, `filters`, `limit` |
+| `semantic_search` | `query` | `entity_type`, `kind`, `stage`, `filters`, `limit` |
 | `neighbors` | `id` | `direction` (`in`, `out`, `both`), `edge_type`, `limit` |
 | `upsert_entity` | `id`, `entity_type`, `name`; `kind` for a new Repo | `description`, `source`, `attributes`; Repo: `localPath`, `gitlabUrl`; Environment: `stage` |
 | `upsert_edge` | `from`, `to`, `edge_type` | `description`, `source`, `attributes` |
@@ -147,12 +169,37 @@ For `IN_ENVIRONMENT`, the source endpoint lists both allowed types in an array.
 In `neighbors`, edge attributes that collide with metadata such as `from_id` or
 `neighbor_id` appear under `edge_attributes`; other edge attributes stay flat.
 
+### Semantic search
+
+Local semantic search is enabled by default. To disable it, set
+`MNEMOS_SEMANTIC=0` when starting or restarting the shared graph owner.
+If an earlier owner was started with semantic search disabled, run
+`knowledge-graph service restart` with `MNEMOS_SEMANTIC` unset.
+
+```bash
+knowledge-graph semantic-search --query 'services that handle customer payments' --limit 5
+```
+
+Agent clients can send `{"action":"semantic_search","query":"services that handle customer payments","limit":5}`.
+The response contains `matches`, each with an `entity` and a cosine similarity
+`score` (higher is closer, not a confidence value). Exact filters apply before
+ranking; narrow them if more than 1,000 entities match. Semantic search uses
+entity names, descriptions, types, IDs and other string attributes except
+source references and timestamps. Long text is truncated. It does not search
+relationships. Use `search` for exact terminology or IDs.
+
+The first nonempty search downloads a pinned, quantized English MiniLM model
+and tokenizer (~24 MB) from Hugging Face. Inference runs inside Mnemos with the
+optional npm runtime (~145 MB installed); neither queries nor entity text are
+sent to a provider. Subsequent searches use cached model files and persist
+entity embeddings locally. The first search over uncached entities can be slow.
+
 ### Limits and destructive operations
 
-Search is case-insensitive substring matching on string attributes such as ID,
-name, description, checkout path, and GitLab URL. It is not vector search or
-full-text ranking. Omit `query` to list matching entities. Search and neighbors
-default to 20 results and cap at 100, with no pagination cursor. Agent graph
+`search` is case-insensitive substring matching on string attributes such as ID,
+name, description, checkout path, and GitLab URL. Omit `query` to list matching
+entities. Search, semantic search and neighbors default to 20 results and cap
+at 100, with no pagination cursor. Agent graph
 results are capped at 40 KiB/1,500 lines and marked when clipped. Narrow the
 query or use CLI JSON for complete results within the action's limit. For a
 clipped schema, run `knowledge-graph schema` with the same ontology settings.

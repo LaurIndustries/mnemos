@@ -33,6 +33,7 @@ src/api.ts
 src/cli.ts
 src/config.ts
 src/core-bootstrap.mjs
+src/embeddings.ts
 src/env.ts
 src/explorer.ts
 src/index.ts
@@ -44,7 +45,9 @@ src/ontology.yaml
 src/opencode-bootstrap.mjs
 src/opencode.ts
 src/paths.ts
+src/semantic-search.ts
 src/service-bootstrap.mjs
+src/service-control.ts
 src/service-protocol.ts
 src/service.ts
 src/shared-store.ts

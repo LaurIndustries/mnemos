@@ -4,6 +4,8 @@ import { assertCompatible, columns, loadOntology, legacyOntologyPath, sqlType, v
 import { isDeepStrictEqual } from "node:util";
 import { dirname, resolve } from "node:path";
 import lbug, { type LbugValue } from "@ladybugdb/core";
+import type { Embed } from "./embeddings.js";
+import { MAX_CANDIDATES, VectorCache, rankEntities } from "./semantic-search.js";
 import {
   ACTIONS, GRAPH_SCHEMA,
   optionalText, text, type EntityType, type GraphInput, type RepoKind, type EnvironmentStage,
@@ -57,7 +59,14 @@ export class GraphStore {
   private closed = false;
 
   readonly ontology: Ontology;
-  constructor(path: string, ontology: Ontology = ONTOLOGY) { this.path = resolve(path); this.ontology = deepFreeze(validateOntology(structuredClone(ontology))); }
+  private readonly vectors: VectorCache;
+  private semanticBusy = false;
+  private entityRevision = 0;
+  constructor(path: string, ontology: Ontology = ONTOLOGY, private readonly embed?: Embed) {
+    this.path = resolve(path);
+    this.ontology = deepFreeze(validateOntology(structuredClone(ontology)));
+    this.vectors = new VectorCache(this.path);
+  }
 
   private assertType(type: unknown) { if (typeof type !== "string" || !Object.hasOwn(this.ontology.entities, type)) throw new Error(`Unknown entity type: ${type}`); }
   private assertEdge(type: unknown) { if (typeof type !== "string" || !Object.hasOwn(this.ontology.relationships, type)) throw new Error(`Unknown edge type: ${type}`); }
@@ -247,6 +256,7 @@ export class GraphStore {
 
   execute(input: GraphInput, signal?: AbortSignal): Promise<unknown> {
     if (this.closed) return Promise.reject(new Error("Knowledge graph is closed"));
+    if (input.action === "semantic_search") return this.semanticSearch(input, signal);
     return this.queue(async () => {
       signal?.throwIfAborted();
       if (!ACTIONS.includes(input.action)) throw new Error(`Unknown action: ${input.action}`);
@@ -259,13 +269,43 @@ export class GraphStore {
         const result = await this.dispatch(input);
         // Cancellation before commit rolls back mutations; native queries also have a 5s timeout.
         signal?.throwIfAborted();
-        if (writes) await this.rows("COMMIT");
+        if (writes) {
+          await this.rows("COMMIT");
+          if (input.action === "upsert_entity" || input.action === "delete_entity") this.entityRevision++;
+        }
         return result;
       } catch (error) {
         if (writes) await this.rows("ROLLBACK").catch(() => undefined);
         throw error;
       }
-    });
+    }, signal);
+  }
+
+  private async semanticSearch(p: GraphInput, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    if (!this.embed) throw new Error("Semantic search is disabled. Restart the graph owner with MNEMOS_SEMANTIC unset or set to 1.");
+    const query = text(p.query, "query").trim();
+    const limit = this.inputLimit(p);
+    if (this.semanticBusy) throw new Error("Another semantic search is running; retry when it finishes");
+    this.semanticBusy = true;
+    try {
+      const { candidates, revision } = await this.queue(async () => {
+        await this.open();
+        signal?.throwIfAborted();
+        return { candidates: await this.searchRows(p, "", MAX_CANDIDATES + 1), revision: this.entityRevision };
+      }, signal);
+      if (candidates.length > MAX_CANDIDATES) throw new Error(`Semantic search matches more than ${MAX_CANDIDATES} candidates; narrow with entity_type or filters`);
+      // Inference never occupies the native connection queue.
+      const { matches, pending } = await rankEntities(candidates, query, limit, this.vectors, this.embed, signal);
+      signal?.throwIfAborted();
+      if (this.closed) throw new Error("Knowledge graph is closed");
+      if (pending.length) await this.queue(async () => {
+        // Do not republish embeddings invalidated by an update/delete during inference.
+        if (revision === this.entityRevision) await this.vectors.persist(pending, signal);
+      }, signal);
+      signal?.throwIfAborted();
+      return { matches, limit };
+    } finally { this.semanticBusy = false; }
   }
 
   private edgeColumns() { return Object.keys({...columns(this.ontology, true), created_at: {}, updated_at: {}}).map(k => `r.${ident(k)} AS ${ident(k)}`).join(", "); }
@@ -274,11 +314,41 @@ export class GraphStore {
     return (await this.rows(`MATCH (a:${ident(from.entity_type)})-[r:${ident(edge)}]->(b:${ident(to.entity_type)}) WHERE a.id = $from AND b.id = $to RETURN ${this.edgeColumns()} LIMIT 2`, {from: from.id, to: to.id}))[0] ?? null;
   }
 
-  private async dispatch(p: GraphInput): Promise<unknown> {
+  private inputLimit(p: GraphInput) {
     if (Object.keys(p).some(k => !["action", "id", "entity_type", "name", "kind", "stage", "localPath", "gitlabUrl", "description", "source", "from", "to", "edge_type", "query", "limit", "direction", "attributes", "filters"].includes(k))) throw new Error("Unknown graph input field; use attributes/filters for custom fields");
     for (const v of [p.attributes, p.filters]) if (v !== undefined && (!v || typeof v !== "object" || Array.isArray(v))) throw new Error("attributes/filters must be mappings");
     const limit = p.limit ?? 20;
     if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("limit must be an integer from 1 to 100");
+    return limit;
+  }
+
+  private async searchRows(p: GraphInput, query: string, limit: number): Promise<Entity[]> {
+    if (p.entity_type !== undefined) this.assertType(p.entity_type);
+    const defs = columns(this.ontology);
+    const selected = {...p.filters, ...(p.kind !== undefined ? {kind: p.kind} : {}), ...(p.stage !== undefined ? {stage: p.stage} : {})};
+    const filters: string[] = [];
+    const params: Record<string, LbugValue> = {};
+    for (const [key, value] of Object.entries(selected)) {
+      if (!Object.hasOwn(defs, key)) throw new Error(`Unknown filter ${key}`);
+      if (key === "kind" && defs[key].enum && !defs[key].enum.includes(value as string)) throw new Error(`Unknown repo kind: ${value}`);
+      if (key === "stage" && defs[key].enum && !defs[key].enum.includes(value as string)) throw new Error(`Unknown environment stage: ${value}`);
+      // Required is a per-type write rule, not a constraint on exact-match queries.
+      validateValue(value, key, { ...defs[key], required: false });
+      filters.push(`n.${ident(key)} = $f_${key}`);
+      params[`f_${key}`] = value;
+    }
+    if (query) {
+      filters.push("(" + Object.entries({...baseColumns, ...defs}).filter(([,a]) => a.type === "string").map(([k]) => `lower(n.${ident(k)}) CONTAINS $query`).join(" OR ") + ")");
+      params.query = query.toLowerCase();
+    }
+    return await this.rows(`MATCH (n${p.entity_type ? `:${ident(p.entity_type!)}` : ""})
+      ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
+      RETURN ${entityColumns("n", this.ontology)} ORDER BY id LIMIT ${limit}`,
+    filters.length ? params : undefined) as unknown as Entity[];
+  }
+
+  private async dispatch(p: GraphInput): Promise<unknown> {
+    const limit = this.inputLimit(p);
     switch (p.action) {
       case "upsert_entity": {
         const id = text(p.id, "id");
@@ -292,34 +362,11 @@ export class GraphStore {
         await this.rows(`MERGE (n:${ident(p.entity_type!)} {id: $id}) ON CREATE SET n.created_at = $now${defaults.length ? ", " + defaults.join(", ") : ""}
           SET n.name = $name, n.updated_at = $now${Object.keys(values).map(k => `, n.${ident(k)} = $v_${k}`).join("")}`,
           {id, name, now: new Date().toISOString(), ...Object.fromEntries(Object.entries(values).map(([k,v]) => [`v_${k}`,v]))});
+        await this.vectors.invalidate(id);
         return this.entity(id);
       }
       case "get": return this.entity(text(p.id, "id"));
-      case "search": {
-        if (p.entity_type !== undefined) this.assertType(p.entity_type);
-        const defs = columns(this.ontology);
-        const selected = {...p.filters, ...(p.kind !== undefined ? {kind: p.kind} : {}), ...(p.stage !== undefined ? {stage: p.stage} : {})};
-        for (const [key,value] of Object.entries(selected)) {
-          if (!Object.hasOwn(defs, key)) throw new Error(`Unknown filter ${key}`);
-          if (key === "kind" && defs[key].enum && !defs[key].enum.includes(value as string)) throw new Error(`Unknown repo kind: ${value}`);
-          if (key === "stage" && defs[key].enum && !defs[key].enum.includes(value as string)) throw new Error(`Unknown environment stage: ${value}`);
-          // Column definitions agree on scalar constraints; required is a
-          // per-type write rule, not a constraint on exact-match queries.
-          validateValue(value, key, { ...defs[key], required: false });
-        }
-        const query = optionalText(p.query, "query", 512) ?? "";
-        const filters: string[] = [];
-        const params: Record<string, LbugValue> = {};
-        if (query) {
-          filters.push("(" + Object.entries({...baseColumns, ...defs}).filter(([,a]) => a.type === "string").map(([k]) => `lower(n.${ident(k)}) CONTAINS $query`).join(" OR ") + ")");
-          params.query = query.toLowerCase();
-        }
-        for (const [key,value] of Object.entries(selected)) { filters.push(`n.${ident(key)} = $f_${key}`); params[`f_${key}`] = value; }
-        return { entities: await this.rows(`MATCH (n${p.entity_type ? `:${ident(p.entity_type!)}` : ""})
-          ${filters.length ? `WHERE ${filters.join(" AND ")}` : ""}
-          RETURN ${entityColumns("n", this.ontology)} ORDER BY id LIMIT ${limit}`,
-        filters.length ? params : undefined), limit };
-      }
+      case "search": return { entities: await this.searchRows(p, optionalText(p.query, "query", 512) ?? "", limit), limit };
       case "neighbors": {
         const node = await this.entity(text(p.id, "id"));
         const direction = p.direction ?? "both";
@@ -376,6 +423,7 @@ export class GraphStore {
       case "delete_entity": {
         const node = await this.entity(text(p.id, "id"));
         await this.rows(`MATCH (n:${ident(node.entity_type)} {id: $id}) DETACH DELETE n`, { id: node.id });
+        await this.vectors.invalidate(node.id);
         return { deleted: node.id, incident_edges_deleted: true };
       }
       default: throw new Error(`Unsupported action: ${p.action}`);

@@ -17,16 +17,17 @@ const string = (maxLength: number, description?: string) => ({ type: "string" as
 
 export const toolDescription = `Persistent LadybugDB graph, shared by concurrent Pi, OpenCode and MCP clients. User-wide by default; explicit database and YAML ontology paths are supported.
 Configured entities: ${Object.keys(ONTOLOGY.entities).join(", ")}. Relationships: ${Object.keys(ONTOLOGY.relationships).join(", ")}.
-Call schema for attribute applicability, required fields, enums and directed endpoint constraints. Graph writes change facts, not ontology configuration. This tool cannot edit ontology YAML; use mnemos_edit_ontology only when the user explicitly requests an ontology edit. Use attributes for entity/edge writes, filters for exact entity attribute search. Legacy top-level attributes remain accepted on writes when configured; search also accepts kind and stage. Do not send fields the action does not use.
+Call schema for attribute applicability, required fields, enums and directed endpoint constraints. Graph writes change facts, not ontology configuration. This tool cannot edit ontology YAML; use mnemos_edit_ontology only when the user explicitly requests an ontology edit. Use attributes for entity/edge writes, filters for exact entity attribute search. Legacy top-level attributes remain accepted on writes when configured; search and semantic_search also accept kind and stage. Do not send fields the action does not use.
 upsert_entity requires id, entity_type, name and all configured required attributes on creation. upsert_edge/delete_edge require from, to, edge_type. get/delete_entity/neighbors require id.
 IDs are globally unique; types and configured immutable attributes cannot change. Omitted attributes are preserved; empty strings clear optional non-enum text. Relationships are directed and unique per (from, type, to); both endpoints must exist. Entity deletion removes incident edges.
-Search is case-insensitive substring matching across string attributes, not semantic search. Search/neighbors limit defaults to 20, maximum 100. Text output is capped at 40KB/1500 lines; narrow queries if truncated. Writes persist across sessions and are NOT undone by /tree or /fork.`;
+Search is case-insensitive substring matching. Use semantic_search with a non-blank natural-language query to rank entities by cosine similarity; it is enabled by default and does not search relationships. Search/semantic_search/neighbors limit defaults to 20, maximum 100. Text output is capped at 40KB/1500 lines; narrow queries if truncated. Writes persist across sessions and are NOT undone by /tree or /fork.`;
 const legacyWrites = ["kind", "stage", "localPath", "gitlabUrl", "description", "source"] as const;
 const edgeIdentity = ["from", "to", "edge_type"] as const;
 const actions = {
   schema: { required: [], optional: [] },
   get: { required: ["id"], optional: [] },
   search: { required: [], optional: ["query", "limit", "entity_type", "kind", "stage", "filters"] },
+  semantic_search: { required: ["query"], optional: ["limit", "entity_type", "kind", "stage", "filters"] },
   neighbors: { required: ["id"], optional: ["edge_type", "limit", "direction"] },
   upsert_entity: { required: ["id", "entity_type", "name"], optional: ["attributes", ...legacyWrites] },
   upsert_edge: { required: edgeIdentity, optional: ["attributes", ...legacyWrites] },
@@ -47,7 +48,7 @@ export const toolParameters = {
     from: string(512),
     to: string(512),
     edge_type: stringEnum(EDGE_TYPES),
-    query: string(512, "Search substring; omit to list entities"),
+    query: string(512, "Substring for search (omit to list), natural language for semantic_search"),
     limit: { type: "integer" as const, minimum: 1, maximum: 100 },
     direction: stringEnum(["in", "out", "both"]),
   },
