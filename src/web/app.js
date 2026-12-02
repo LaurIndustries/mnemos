@@ -1,38 +1,55 @@
-/* global cytoscape */
+/* global createGraphView */
 "use strict";
 const $ = (id) => document.getElementById(id);
 let snapshot;
-let selectedId;
 let focusId;
+let revealedId;
 let view;
 let loading = false;
 let refreshError;
+const filterIds = ["search", "type", "kind", "stage", "edge"];
+const back = [];
+const forward = [];
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+const stacked = matchMedia("(max-width: 800px), (max-height: 530px)");
+const nameOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+let catalog = [];
+let catalogEntries = [];
+let catalogPage = 0;
+let matchGroup, contextGroup;
+const catalogPageSize = 100;
 const edgeKey = (edge) => JSON.stringify([edge.from, edge.edge_type, edge.to]);
 const edgeByKey = new Map();
 let visible = new Set();
 const nodeById = new Map();
-const graphId = new Map();
-const colors = { Project: "#be9af5", Repo: "#79adf8", Environment: "#5ad4b2", K8sContext: "#f6bc63", AzureSubscription: "#f18fb8" };
-const cy = cytoscape({
-  container: $("graph"), elements: [], minZoom: 0.08, maxZoom: 4, wheelSensitivity: 0.25,
-  style: [
-    { selector: "node", style: {
-      "background-color": "data(color)", label: "data(label)", color: "#bdcce1", "font-size": 10,
-      "text-valign": "bottom", "text-margin-y": 6, "text-wrap": "ellipsis", "text-max-width": 115,
-      width: 23, height: 23, "border-width": 1, "border-color": "#18243a",
-    } },
-    { selector: "edge", style: {
-      width: 1.2, "line-color": "#42536e", "target-arrow-color": "#647c9e", "target-arrow-shape": "triangle",
-      "curve-style": "bezier", "arrow-scale": 0.8, label: "data(edge_type)", "font-size": 7,
-      color: "#8d9fba", "text-rotation": "autorotate", "text-background-color": "#0c111b",
-      "text-background-opacity": 0.8, "text-background-padding": 2,
-    } },
-    { selector: "node.context", style: { opacity: 0.45 } },
-    { selector: "node:selected", style: { "border-width": 4, "border-color": "#ffffff", width: 32, height: 32, color: "#ffffff", "font-size": 12 } },
-    { selector: "edge:selected", style: { width: 3, "line-color": "#b0c9ff", "target-arrow-color": "#b0c9ff", color: "#ffffff", "font-size": 11 } },
-    { selector: "node.neighbor", style: { "border-width": 3, "border-color": "#c2d5ff" } },
-    { selector: "edge.connected", style: { width: 2, "line-color": "#829fc8", "target-arrow-color": "#829fc8" } },
-  ],
+const typeColors = new Map();
+function typeColor(type) {
+  if (typeColors.has(type)) return typeColors.get(type);
+  // Derive the color from the name, not its position in the ontology.
+  let hash = 2166136261;
+  for (const char of type) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
+  const hue = ((hash >>> 0) % 360) / 30;
+  const lightness = (65 + ((hash >>> 20) & 7)) / 100;
+  const chroma = (0.65 + ((hash >>> 12) & 15) / 100) * (1 - lightness);
+  // Sigma and CSS both accept hex; keep swatches and canvas colors identical.
+  const rgb = [0, 8, 4].map(offset => {
+    const k = (offset + hue) % 12;
+    const channel = lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(channel * 255).toString(16).padStart(2, "0");
+  });
+  const color = `#${rgb.join("")}`;
+  typeColors.set(type, color);
+  return color;
+}
+const graphView = createGraphView($("graph"), {
+  onNode: id => selectNode(id),
+  onEdge: key => selectEdge(key),
+  onUnavailable: () => {
+    $("graph-unavailable").hidden = false;
+    $("graph").hidden = true;
+    document.querySelector(".graph-tools").hidden = true;
+    $("graph-help").hidden = true;
+  },
 });
 function el(tag, text, className) {
   const node = document.createElement(tag);
@@ -54,7 +71,11 @@ function fields(values) {
   }
   return list;
 }
-function shortName(node) { return node.name.split("/").filter(Boolean).at(-1) || node.name; }
+function graphLabel(node) {
+  const name = node.name.split("/").filter(Boolean).at(-1) || node.name;
+  const chars = Array.from(name);
+  return chars.length > 26 ? `${chars.slice(0, 25).join("")}…` : name;
+}
 function typeMatches(node) {
   return (!$("type").value || node.entity_type === $("type").value)
     && (!$("kind").value || node.kind === $("kind").value)
@@ -68,28 +89,69 @@ function updateStatus() {
     return;
   }
   if (!snapshot) return;
-  const suffix = snapshot.truncated ? " · SNAPSHOT LIMITED to 1,000 entities / 4,000 relationships; some data is omitted" : "";
-  $("status").textContent = `${visible.size} shown · ${snapshot.nodes.length} loaded / ${snapshot.totalNodes} total entities · ${cy.edges().length} shown / ${snapshot.totalEdges} total relationships${suffix}`;
+  const suffix = snapshot.truncated ? " · SNAPSHOT LIMITED: some data is omitted" : "";
+  $("status").textContent = `${visible.size} shown · ${snapshot.nodes.length} loaded / ${snapshot.totalNodes} total entities · ${graphView.graph.size} shown / ${snapshot.totalEdges} total relationships${suffix}`;
 }
-function runLayout() {
-  cy.stop(true);
-  if (!cy.nodes().length) return;
-  // Avoid expensive force simulation for large snapshots. Neither layout uses remote services.
-  cy.layout(cy.nodes().length > 350
-    ? { name: "grid", fit: true, padding: 45, avoidOverlap: true, nodeDimensionsIncludeLabels: true }
-    : { name: "cose", animate: false, fit: true, padding: 45, randomize: true, numIter: 450,
-      nodeRepulsion: 120000, idealEdgeLength: 110, gravity: 0.15, nodeDimensionsIncludeLabels: true }).run();
+function searchRank(entry, query, terms) {
+  if (!terms.every(term => entry.values.some(value => value.includes(term)))) return -1;
+  if (entry.name === query) return 0;
+  if (entry.name.startsWith(query)) return 1;
+  if (terms.every(term => entry.name.includes(term))) return 2;
+  return 3;
 }
-function renderCatalog(matches) {
+function renderCatalog(matches, query) {
+  const results = [...matches].filter(([id]) => visible.has(id)).sort((a, b) => a[1] - b[1]).map(([id]) => nodeById.get(id));
+  const related = catalog.map(({ node }) => node).filter(node => visible.has(node.id) && !matches.has(node.id));
+  catalogEntries = results.concat(related);
+  matchGroup = { size: results.length, title: query ? `Matches (${results.length})` : "" };
+  contextGroup = query ? `Context (${related.length})` : `Outside filters (${related.length})`;
   $("catalog-title").textContent = `Entities (${visible.size})`;
-  $("entities").replaceChildren();
-  for (const node of snapshot.nodes.filter((n) => visible.has(n.id))) {
-    const item = button("", () => { selectNode(node.id, true); $("details").focus(); }, "entity");
+  renderCatalogPage();
+}
+function renderCatalogPage() {
+  const list = $("entities");
+  const count = catalogEntries.length;
+  catalogPage = Math.min(catalogPage, Math.max(0, Math.ceil(count / catalogPageSize) - 1));
+  const start = catalogPage * catalogPageSize;
+  const end = Math.min(count, start + catalogPageSize);
+  $("entity-pages").hidden = count <= catalogPageSize;
+  $("prev-page").disabled = start === 0;
+  $("next-page").disabled = end === count;
+  $("page-range").textContent = count ? `${start + 1}–${end} of ${count}` : "";
+  list.replaceChildren();
+  if (!count) {
+    list.append(el("p", snapshot.nodes.length ? "No matching entities. Try a shorter search or clear your filters." : "No entities have been loaded into this graph yet.", "catalog-note"));
+    return;
+  }
+  if (matchGroup.title && !matchGroup.size) list.append(el("p", "No search matches in this view.", "catalog-note"));
+  for (let i = start; i < end; i++) {
+    const node = catalogEntries[i];
+    const isContext = i >= matchGroup.size;
+    const title = isContext ? contextGroup : matchGroup.title;
+    if (title && (i === start || i === matchGroup.size)) list.append(el("h3", title, "catalog-group"));
+    const item = button("", () => selectNode(node.id, true), "entity");
     item.dataset.control = JSON.stringify(["entity", node.id]);
-    item.classList.toggle("selected", node.id === selectedId);
-    item.classList.toggle("context", !matches.has(node.id));
+    item.dataset.entityId = node.id;
+    item.classList.toggle("context", isContext);
+    item.style.setProperty("--entity-color", typeColor(node.entity_type));
     item.append(el("strong", node.name), el("small", [node.entity_type, node.kind, node.stage].filter(Boolean).join(" · ")));
-    $("entities").append(item);
+    list.append(item);
+  }
+  updateCatalogSelection();
+}
+function changeCatalogPage(step) {
+  catalogPage += step;
+  renderCatalogPage();
+  $("entities").scrollTop = 0;
+  const control = $(step < 0 ? "prev-page" : "next-page");
+  if (control.disabled) $(step < 0 ? "next-page" : "prev-page").focus();
+}
+function updateCatalogSelection() {
+  for (const item of $("entities").querySelectorAll(".entity")) {
+    const selected = view?.type === "node" && view.id === item.dataset.entityId;
+    item.classList.toggle("selected", selected);
+    if (selected) item.setAttribute("aria-current", "true");
+    else item.removeAttribute("aria-current");
   }
 }
 function preserveControlFocus(render) {
@@ -101,83 +163,137 @@ function preserveControlFocus(render) {
   const replacement = [...region.querySelectorAll("[data-control]")].find(item => item.dataset.control === key);
   (replacement || (region.id === "details" ? region : $("search"))).focus({ preventScroll: true });
 }
-function renderGraph() {
+function renderGraph({ relayout = false } = {}) {
   if (!snapshot) return;
   const query = $("search").value.trim().toLowerCase();
-  const matches = new Set(snapshot.nodes.filter((node) => typeMatches(node)
-    && (!query || Object.values(node).some((v) => typeof v === "string" && v.toLowerCase().includes(query))))
-    .map((node) => node.id));
-  visible = new Set(matches);
-  if (query && $("context").checked) {
-    for (const edge of snapshot.edges.filter(edgeMatches)) {
-      if (matches.has(edge.from) && typeMatches(nodeById.get(edge.to))) visible.add(edge.to);
-      if (matches.has(edge.to) && typeMatches(nodeById.get(edge.from))) visible.add(edge.from);
-    }
-  }
-  if (focusId) {
-    const neighborhood = new Set([focusId]);
-    for (const edge of snapshot.edges.filter(edgeMatches)) {
+  for (const id of filterIds.slice(1)) $(id).toggleAttribute("data-active", !!$(id).value);
+  const terms = query ? query.split(/\s+/) : [];
+  const filteredEdges = snapshot.edges.filter(edgeMatches);
+  const neighborhood = new Set([focusId]);
+  if (focusId !== undefined) {
+    for (const edge of filteredEdges) {
       if (edge.from === focusId) neighborhood.add(edge.to);
       if (edge.to === focusId) neighborhood.add(edge.from);
     }
-    visible = new Set([...visible].filter((id) => neighborhood.has(id)));
   }
-  const elements = snapshot.nodes.filter((node) => visible.has(node.id)).map((node) => ({
-    data: { id: graphId.get(node.id), entityId: node.id, label: shortName(node), color: colors[node.entity_type] || "#8e9eb8" },
-    classes: matches.has(node.id) ? "" : "context",
-  }));
-  snapshot.edges.forEach((edge, index) => {
-    if (edgeMatches(edge) && visible.has(edge.from) && visible.has(edge.to)) {
-      elements.push({ data: { id: `e${index}`, source: graphId.get(edge.from), target: graphId.get(edge.to), edge_type: edge.edge_type, relationshipKey: edgeKey(edge) } });
+  const matches = new Map();
+  for (const entry of catalog) {
+    const { node } = entry;
+    if (!typeMatches(node) || (focusId !== undefined && !neighborhood.has(node.id))) continue;
+    const rank = query ? searchRank(entry, query, terms) : 0;
+    if (rank >= 0) matches.set(node.id, rank);
+  }
+  visible = new Set(matches.keys());
+  if (query && $("context").checked) {
+    const addContext = (match, neighbor) => {
+      if (matches.has(match) && (focusId === undefined || neighborhood.has(neighbor)) && typeMatches(nodeById.get(neighbor))) visible.add(neighbor);
+    };
+    for (const edge of filteredEdges) {
+      addContext(edge.from, edge.to);
+      addContext(edge.to, edge.from);
     }
-  });
-  cy.stop(true);
-  cy.elements().remove();
-  cy.add(elements);
-  preserveControlFocus(() => renderCatalog(matches));
-  $("graph-empty").hidden = visible.size > 0;
+  }
+  if (focusId !== undefined) visible.add(focusId);
+  if (revealedId !== undefined) visible.add(revealedId);
+  const nodes = snapshot.nodes.filter(node => visible.has(node.id)).map(node => ({
+    id: node.id, type: node.entity_type, label: graphLabel(node), color: typeColor(node.entity_type), context: !matches.has(node.id),
+  }));
+  const edges = filteredEdges.filter(edge => visible.has(edge.from) && visible.has(edge.to)).map(edge => ({
+    key: edgeKey(edge), from: edge.from, to: edge.to, label: edge.edge_type,
+  }));
+  graphView.update(nodes, edges, relayout);
+  preserveControlFocus(() => renderCatalog(matches, query));
+  $("graph-empty").textContent = snapshot.nodes.length ? "No entities match these filters." : "This graph has no entities yet.";
+  $("graph-empty").hidden = visible.size > 0 || !graphView.renderer;
+  const scopeText = [];
+  if (focusId !== undefined) scopeText.push(`Neighborhood: ${nodeById.get(focusId).name}`);
+  if (revealedId !== undefined) scopeText.push(`Outside current view: ${nodeById.get(revealedId).name}`);
+  $("scope-text").textContent = scopeText.join(" · ");
+  $("exit-focus").hidden = focusId === undefined;
+  $("hide-reveal").hidden = revealedId === undefined;
+  $("scope").hidden = !scopeText.length;
   updateStatus();
-  runLayout();
   highlightSelection();
 }
 function highlightSelection() {
-  if (view?.type === "edge") {
-    cy.elements().unselect().removeClass("neighbor connected");
-    cy.edges().filter(edge => edge.data("relationshipKey") === view.key).select();
-  } else if (selectedId && visible.has(selectedId)) highlight(selectedId);
+  graphView.highlight(view);
+  updateCatalogSelection();
 }
-function highlight(id) {
-  cy.elements().unselect().removeClass("neighbor connected");
-  const node = cy.getElementById(graphId.get(id));
-  node.select();
-  node.connectedEdges().addClass("connected");
-  node.neighborhood("node").addClass("neighbor");
+function updateHistory() {
+  $("back").disabled = !back.length;
+  $("forward").disabled = !forward.length;
 }
-function clearFilters() {
-  for (const id of ["search", "type", "kind", "stage", "edge"]) $(id).value = "";
-  focusId = undefined;
+function captureView() {
+  return { view, focusId, revealedId, catalogPage, filters: filterIds.map(id => $(id).value), context: $("context").checked };
+}
+function rememberView() {
+  back.push(captureView());
+  if (back.length > 100) back.shift();
+  forward.length = 0;
+  updateHistory();
+}
+function restoreView(from, to) {
+  if (!from.length) return;
+  to.push(captureView());
+  const state = from.pop();
+  view = state.view;
+  focusId = nodeById.has(state.focusId) ? state.focusId : undefined;
+  revealedId = nodeById.has(state.revealedId) ? state.revealedId : undefined;
+  filterIds.forEach((id, index) => { $(id).value = state.filters[index]; });
+  $("context").checked = state.context;
+  catalogPage = state.catalogPage;
+  renderGraph();
+  renderDetails();
+  updateHistory();
+  focusDetails();
+}
+function focusDetails() {
+  const details = $("details");
+  details.scrollTop = 0;
+  details.focus({ preventScroll: true });
+  if (stacked.matches) details.scrollIntoView({ block: "start" });
 }
 function selectNode(id, pan = false) {
-  const node = nodeById.get(id);
-  if (!node) return;
-  selectedId = id;
-  showNode(node);
-  if (!visible.has(id)) { clearFilters(); renderGraph(); }
-  highlightSelection();
-  if (pan) { cy.stop(true); cy.animate({ center: { eles: cy.getElementById(graphId.get(id)) }, duration: 200 }); }
-  const shownNodes = snapshot.nodes.filter((n) => visible.has(n.id));
-  document.querySelectorAll(".entity").forEach((item, index) => {
-    const current = shownNodes[index];
-    item.classList.toggle("selected", current && current.id === id);
-  });
+  if (!nodeById.has(id)) return;
+  if (view?.type !== "node" || view.id !== id || !visible.has(id)) rememberView();
+  view = { type: "node", id };
+  const nextReveal = !visible.has(id) || id === revealedId ? id : undefined;
+  if (nextReveal !== revealedId) {
+    revealedId = nextReveal;
+    renderGraph();
+  } else highlightSelection();
+  renderDetails();
+  if (pan) graphView.ensureVisible(id, !reducedMotion.matches);
+  if (pan || stacked.matches) focusDetails();
+}
+const welcome = [...$("details").childNodes].map(node => node.cloneNode(true));
+function renderDetails() {
+  if (view?.type === "schema") showSchema();
+  else if (view?.type === "node") {
+    const node = nodeById.get(view.id);
+    if (node) showNode(node);
+    else showMissing("entity");
+  } else if (view?.type === "edge") {
+    const edge = edgeByKey.get(view.key);
+    if (edge) showEdge(edge, view.key);
+    else showMissing("relationship");
+  } else $("details").replaceChildren(...welcome.map(node => node.cloneNode(true)));
 }
 function showNode(node) {
   const id = node.id;
-  view = { type: "node", id };
   const details = $("details");
-  details.replaceChildren(el("h2", node.name), el("p", [node.entity_type, node.kind, node.stage].filter(Boolean).join(" · ")), fields(node));
+  details.replaceChildren(el("h2", node.name), el("p", [node.entity_type, node.kind, node.stage].filter(Boolean).join(" · "), "detail-type"));
   const actions = el("div", undefined, "detail-actions");
-  const focus = button("Focus neighborhood", () => { clearFilters(); focusId = id; renderGraph(); showNode(node); details.focus(); });
+  const focus = button("Focus neighborhood", () => {
+    if (focusId !== id || revealedId !== undefined) {
+      rememberView();
+      focusId = id;
+      revealedId = undefined;
+      catalogPage = 0;
+      renderGraph();
+    }
+    focusDetails();
+  });
   focus.dataset.control = JSON.stringify(["focus", id]);
   actions.append(focus);
   if (node.gitlabUrl) {
@@ -188,47 +304,81 @@ function showNode(node) {
       }
     } catch { /* SSH clone URLs remain visible as text. */ }
   }
-  details.append(actions);
-  for (const [title, incoming] of [["Outgoing", false], ["Incoming", true]]) {
-    const edges = snapshot.edges.filter((edge) => incoming ? edge.to === id : edge.from === id);
-    details.append(el("h3", `${title} (${edges.length})`));
-    if (!edges.length) details.append(el("p", "No relationships in this snapshot."));
-    for (const edge of edges) {
-      const neighborId = incoming ? edge.from : edge.to;
-      const neighbor = nodeById.get(neighborId);
-      const item = button("", () => { selectNode(neighborId, true); details.focus(); }, "relation");
-      item.append(el("span", incoming ? `← ${edge.edge_type}` : `${edge.edge_type} →`), el("small", neighbor ? neighbor.name : neighborId));
-      const row = el("div", undefined, "relation-row");
-      const evidence = button("Evidence", () => { selectEdge(edgeKey(edge)); details.focus(); }, "evidence");
-      evidence.setAttribute("aria-label", `Inspect ${edge.edge_type} evidence`);
-      item.dataset.control = JSON.stringify(["relation", incoming, edgeKey(edge)]);
-      evidence.dataset.control = JSON.stringify(["evidence", incoming, edgeKey(edge)]);
-      row.append(item, evidence);
-      details.append(row);
-    }
-  }
+  details.append(actions, el("h3", "Attributes"), fields(node));
+  appendRelationships(details, "Outgoing", snapshot.edges.filter(edge => edge.from === id), false);
+  appendRelationships(details, "Incoming", snapshot.edges.filter(edge => edge.to === id), true);
   details.append(el("p", "TARGETS describes intended scope; IN_ENVIRONMENT records an explicitly evidenced association. Neither proves a live deployment. Missing edges can mean unknown or incomplete discovery."));
 }
-function selectEdge(key) {
-  const edge = edgeByKey.get(key);
-  if (!edge) return;
+function appendRelationships(details, title, edges, incoming) {
+  details.append(el("h3", `${title} (${edges.length})`));
+  if (!edges.length) {
+    details.append(el("p", "No relationships in this snapshot."));
+    return;
+  }
+  const pageSize = 50;
+  const rows = el("div");
+  let start = 0;
+  const range = el("span");
+  range.setAttribute("aria-live", "polite");
+  const changePage = step => {
+    start += step * pageSize;
+    render();
+    if (previous.disabled) next.focus();
+    if (next.disabled) previous.focus();
+  };
+  const previous = button("‹", () => changePage(-1));
+  const next = button("›", () => changePage(1));
+  if (edges.length > pageSize) {
+    const pages = el("nav", undefined, "relation-pages");
+    pages.setAttribute("aria-label", `${title} relationship pages`);
+    previous.setAttribute("aria-label", `Previous ${title.toLowerCase()} relationships`);
+    next.setAttribute("aria-label", `Next ${title.toLowerCase()} relationships`);
+    pages.append(previous, range, next);
+    details.append(pages);
+  }
+  details.append(rows);
+  render();
+  function render() {
+    const end = Math.min(start + pageSize, edges.length);
+    previous.disabled = start === 0;
+    next.disabled = end === edges.length;
+    range.textContent = `${start + 1}–${end} of ${edges.length}`;
+    rows.replaceChildren();
+    for (const edge of edges.slice(start, end)) {
+      const neighborId = incoming ? edge.from : edge.to;
+      const neighbor = nodeById.get(neighborId);
+      const key = edgeKey(edge);
+      const item = button("", () => selectNode(neighborId, true), "relation");
+      item.append(el("span", incoming ? `← ${edge.edge_type}` : `${edge.edge_type} →`), el("small", neighbor ? neighbor.name : neighborId));
+      const row = el("div", undefined, "relation-row");
+      const evidence = button("Evidence", () => selectEdge(key, true), "evidence");
+      evidence.setAttribute("aria-label", `Inspect ${edge.edge_type} evidence`);
+      item.dataset.control = JSON.stringify(["relation", incoming, key]);
+      evidence.dataset.control = JSON.stringify(["evidence", incoming, key]);
+      row.append(item, evidence);
+      rows.append(row);
+    }
+  }
+}
+function selectEdge(key, fromControls = false) {
+  if (!edgeByKey.has(key)) return;
+  if (view?.type !== "edge" || view.key !== key) rememberView();
   view = { type: "edge", key };
+  renderDetails();
+  highlightSelection();
+  if (fromControls || stacked.matches) focusDetails();
+}
+function showEdge(edge, key) {
   const details = $("details");
-  details.replaceChildren(el("h2", edge.edge_type), el("p", "Directed relationship"));
+  details.replaceChildren(el("h2", edge.edge_type), el("p", "Directed relationship", "detail-type"));
   for (const [label, id] of [["From", edge.from], ["To", edge.to]]) {
-    const endpoint = button(`${label}: ${nodeById.get(id)?.name || id}`, () => { selectNode(id, true); details.focus(); }, "relation");
+    const endpoint = button(`${label}: ${nodeById.get(id)?.name || id}`, () => selectNode(id, true), "relation");
     endpoint.dataset.control = JSON.stringify(["endpoint", key, label]);
     details.append(endpoint);
   }
-  details.append(fields(edge));
-  selectedId = undefined;
-  document.querySelector(".entity.selected")?.classList.remove("selected");
-  highlightSelection();
+  details.append(el("h3", "Evidence and attributes"), fields(edge));
 }
 function showSchema() {
-  if (!snapshot) return;
-  if (view?.type === "edge") cy.edges().unselect();
-  view = { type: "schema" };
   const details = $("details");
   details.replaceChildren(el("h2", `Schema v${snapshot.schema.version}`));
   for (const [name, rel] of Object.entries(snapshot.schema.relationships)) {
@@ -261,30 +411,27 @@ async function refresh() {
     const response = await fetch("api/graph", { cache: "no-store", signal: AbortSignal.timeout(20000) });
     if (!response.ok) throw new Error(await response.text());
     snapshot = await response.json();
-    nodeById.clear(); graphId.clear(); edgeByKey.clear();
+    nodeById.clear(); edgeByKey.clear();
     for (const edge of snapshot.edges) edgeByKey.set(edgeKey(edge), edge);
-    snapshot.nodes.forEach((node, i) => { nodeById.set(node.id, node); graphId.set(node.id, `n${i}`); });
-    document.querySelector(".legend").replaceChildren(...Object.keys(snapshot.schema.entities).map(type => { const span = el("span", `● ${type}`); span.style.color = colors[type] || "#8e9eb8"; return span; }));
+    for (const node of snapshot.nodes) nodeById.set(node.id, node);
+    catalog = snapshot.nodes.map(node => ({
+      node, name: node.name.toLowerCase(),
+      values: Object.values(node).filter(value => typeof value === "string").map(value => value.toLowerCase()),
+    })).sort((a, b) => nameOrder.compare(a.node.name, b.node.name) || nameOrder.compare(a.node.id, b.node.id));
+    document.querySelector(".legend").replaceChildren(...Object.keys(snapshot.schema.entities).map(type => {
+      const span = el("span", type);
+      span.style.setProperty("--entity-color", typeColor(type));
+      return span;
+    }));
     options("type", Object.keys(snapshot.schema.entities));
     options("kind", [...new Set(snapshot.nodes.map((n) => n.kind).filter(Boolean))].sort());
     options("stage", [...new Set(snapshot.nodes.map((n) => n.stage).filter(Boolean))].sort());
     options("edge", Object.keys(snapshot.schema.relationships));
     $("database").textContent = snapshot.database;
     if (!nodeById.has(focusId)) focusId = undefined;
-    if (selectedId && !nodeById.has(selectedId)) selectedId = undefined;
-    renderGraph();
-    preserveControlFocus(() => {
-      if (view?.type === "schema") showSchema();
-      if (view?.type === "node") {
-        const node = nodeById.get(view.id);
-        if (node) showNode(node);
-        else showMissing("entity");
-      }
-      if (view?.type === "edge") {
-        if (edgeByKey.has(view.key)) selectEdge(view.key);
-        else showMissing("relationship");
-      }
-    });
+    if (!nodeById.has(revealedId)) revealedId = undefined;
+    renderGraph({ relayout: true });
+    preserveControlFocus(renderDetails);
   } catch (error) {
     refreshError = `Cannot refresh: ${error.message}. Run /kg to ensure the shared server is running, then refresh.`;
   } finally {
@@ -295,18 +442,52 @@ async function refresh() {
   }
 }
 function showMissing(kind) {
-  view = undefined;
   const reason = snapshot.truncated ? "is not in the refreshed snapshot" : "is no longer present";
   $("details").replaceChildren(el("p", `The selected ${kind} ${reason}.`));
 }
-cy.on("tap", "node", (event) => selectNode(event.target.data("entityId")));
-cy.on("tap", "edge", (event) => selectEdge(event.target.data("relationshipKey")));
-$("search").addEventListener("input", renderGraph);
-for (const id of ["type", "kind", "stage", "edge", "context"]) $(id).addEventListener("change", renderGraph);
-$("reset").addEventListener("click", () => { clearFilters(); renderGraph(); });
+function applyFilters() {
+  revealedId = undefined;
+  catalogPage = 0;
+  renderGraph();
+  $("entities").scrollTop = 0;
+}
+$("prev-page").addEventListener("click", () => changeCatalogPage(-1));
+$("next-page").addEventListener("click", () => changeCatalogPage(1));
+$("search").addEventListener("input", applyFilters);
+for (const id of [...filterIds.slice(1), "context"]) $(id).addEventListener("change", applyFilters);
+$("reset").addEventListener("click", () => {
+  if (!snapshot) return;
+  if (focusId !== undefined || revealedId !== undefined || filterIds.some(id => $(id).value)) rememberView();
+  for (const id of filterIds) $(id).value = "";
+  focusId = undefined;
+  applyFilters();
+  $("search").focus();
+});
+$("exit-focus").addEventListener("click", () => {
+  rememberView();
+  focusId = undefined;
+  applyFilters();
+  (graphView.renderer ? $("fit") : $("search")).focus();
+});
+$("hide-reveal").addEventListener("click", () => {
+  rememberView();
+  applyFilters();
+  (graphView.renderer ? $("fit") : $("search")).focus();
+});
+$("back").addEventListener("click", () => restoreView(back, forward));
+$("forward").addEventListener("click", () => restoreView(forward, back));
 $("refresh").addEventListener("click", refresh);
-$("fit").addEventListener("click", () => { cy.stop(true); cy.fit(undefined, 45); });
-$("layout").addEventListener("click", runLayout);
-$("schema").addEventListener("click", () => { if (snapshot) { showSchema(); $("details").focus(); } });
-new ResizeObserver(() => cy.resize()).observe($("graph"));
+$("fit").addEventListener("click", graphView.fit);
+$("zoom-in").addEventListener("click", () => graphView.zoom(1.25));
+$("zoom-out").addEventListener("click", () => graphView.zoom(0.8));
+$("layout").addEventListener("click", graphView.layout);
+$("layout-mode").addEventListener("change", event => graphView.setLayout(event.target.value));
+$("schema").addEventListener("click", () => {
+  if (!snapshot) return;
+  if (view?.type !== "schema") rememberView();
+  view = { type: "schema" };
+  renderDetails();
+  highlightSelection();
+  focusDetails();
+});
 refresh();

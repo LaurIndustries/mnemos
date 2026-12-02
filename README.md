@@ -48,12 +48,12 @@ the native database binary. Linux x64 is the automated release target.
 For the terminal commands, install from npm:
 
 ```bash
-npm install -g @laurindustries/mnemos@0.7.0
+npm install -g @laurindustries/mnemos@0.8.0
 ```
 
 Pi, OpenCode, and [MCP clients](docs/mcp.md) connect to the running service.
 Use the CLI to start or stop it; a project-local CLI install works too. Upgrading from 0.3.1? [Rename your settings](docs/operations.md#rename-settings-from-031)
-before starting 0.7.0. Your database stays where it is.
+before starting 0.8.0. Your database stays where it is.
 
 | Using | Start here |
 | --- | --- |

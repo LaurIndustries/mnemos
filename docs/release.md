@@ -39,11 +39,11 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 2. Set the new version in `package.json` and `package-lock.json`, update the
    install examples and changelog, and push the reviewed release commit.
 3. Publish a stable GitHub Release with a tag matching the manifest, such as
-   `v0.7.0` for `0.7.0`. Drafts, prereleases, and ordinary pushes do not publish.
+   `v0.8.0` for `0.8.0`. Drafts, prereleases, and ordinary pushes do not publish.
    The workflow runs checks, packs the tagged checkout, then publishes that
    artifact from a separate OIDC-enabled job.
 4. Check the workflow conclusion and confirm the version with
-   `npm view @laurindustries/mnemos@0.7.0 version`. A GitHub Release can exist
+   `npm view @laurindustries/mnemos@0.8.0 version`. A GitHub Release can exist
    even if the npm job fails. If npm has accepted the version, do not try to
    overwrite it; use a new patch version for corrections.
 
@@ -59,6 +59,11 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
   [minimatch](https://github.com/advisories/GHSA-g3hv-75wg-m249) advisories do
   not block 0.6.0 because they are confined to development dependencies.
   Counts are a snapshot, not a guarantee.
+- Starting with 0.8.0, Mnemos installs LadybugDB 0.22.3 directly from its
+  official optional platform packages. This keeps the same engine and removes
+  the automatic source-build toolchain (including `cmake-js` and `tar`) from
+  production installs. Release validation checks the isolated consumer uses
+  the intended native version and that the toolchain is absent.
 - The explorer is on by default and loopback-only. Use
   `MNEMOS_EXPLORER=0 knowledge-graph service start` to disable it. When enabled,
   the owner serves unauthenticated pages and graph snapshots until stopped.

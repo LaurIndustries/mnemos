@@ -8,10 +8,12 @@ import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import { writeFile } from "node:fs/promises";
 import { stringify } from "yaml";
-import lbug, {type QueryResult} from "@ladybugdb/core";
+import { loadLadybug, type QueryResult } from "../src/ladybug.js";
 import { GraphStore } from "../src/store.js";
 import { ONTOLOGY } from "../src/ontology.js";
 import { assertCompatible, validateOntology } from "../src/config.js";
+
+const lbug = loadLadybug();
 const replacement = () => validateOntology({version: 1, entities: {Animal: {description: "Animal", attributes: {species: {type: "string", enum: ["cat", "dog"], immutable: true, required: true}}}}, relationships: {FRIEND: {description: "Friend", from: {entity_type: "Animal"}, to: {entity_type: "Animal"}, attributes: {strength: {type: "number"}}}}, shared_attributes: {description: {type: "string"}, source: {type: "string"}, verified: {type: "boolean"}}});
 test("replacement ontology without any default labels works and generates the Pi tool schema", async () => {
   const dir = await mkdtemp(join(tmpdir(), "kg-replacement-")); const path = join(dir, "graph.lbug");

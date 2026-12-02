@@ -90,17 +90,49 @@ On a shared machine, use `MNEMOS_EXPLORER=0 knowledge-graph service start`
 (or `service restart` if it is already running). The owner keeps its current
 setting until restarted.
 
-- Search names, IDs, descriptions, paths, URLs, and other string attributes.
-  Filter by entity type, relationship, repository kind, or environment stage.
-- Select a node or arrow to inspect attributes, evidence, and incoming or
-  outgoing relationships. Use the entity list for keyboard navigation.
-- Focus the selected node's neighborhood, adjust the layout, or use **Schema**
-  to see what the graph accepts. Use **Refresh** after writes from other clients.
+The default **Investigation** view reads the authorized local snapshot. Search by
+name, alias, repository path, or external ID (`Ctrl/Cmd+K`), then select a
+directed relationship in **Graph** or **Table** to inspect its sources. Filter by
+environment and predicate, expand one hop at a time (up to 40 relationships), or
+choose **Show dependents** to trace incoming `depends on` relationships. Traces
+stop after five hops or 100 visited entities and disclose partial results.
 
-The explorer shows at most **1,000 entities and 4,000 relationships** between
+Choose **Try demo** (or open `?workspace=payments-demo`) for the synthetic
+payments example with evidence revisions, a line-highlighted source preview,
+conflicting claims, and **Timeline** history. The live snapshot supplies stored
+source references and recorded timestamps, not verified evidence revisions or
+historical claims. **As of date** queries effective time at 00:00 UTC using
+start-inclusive, end-exclusive intervals; unknown validity is listed separately
+in **Table**, not inferred from recorded time. **Copy view link** saves the
+investigation scope and selection without including evidence excerpts.
+
+**Graph overview** opens the full-snapshot view (`overview.html`), which retains
+the original browse and layout controls:
+
+- Search names, IDs, descriptions, paths, URLs, and other string attributes.
+  Every search term must match; name matches appear first, with connected entities
+  listed separately. Filter entities by type, repository kind, or stage. Use
+  **Draw edges** to choose which relationship type the graph draws.
+- Select a node or arrow to inspect attributes, evidence, and incoming or
+  outgoing relationships. Following a relationship can reveal an entity without
+  clearing your filters. **Back** and **Forward** restore the selection and filters.
+- **Focus neighborhood** limits the graph to the selected entity and its immediate
+  neighbors, subject to your filters. **Exit neighborhood** removes that limit
+  without resetting the filters.
+- The default **Type clusters** layout groups entities by type. Each type,
+  including custom types, gets a stable color generated from its name.
+  Switch **Layout** to **Connections** to group by links instead. Use
+  **Fit graph**, **Re-layout**, or the zoom buttons to adjust the view.
+  The Sigma.js canvas requires WebGL 2; the entity list and details panel work
+  without it, support keyboard navigation, and page through large result sets.
+- Use **Schema** to see what the graph accepts and **Refresh** after writes from
+  other clients.
+
+The explorer shows at most **20,000 entities and 20,000 relationships** between
 those entities. Filters operate within that snapshot, and the interface reports
-truncation. There is no background polling or live telemetry. Assets are served
-locally, without a CDN. GitLab links are opened only when clicked. The explorer
+truncation. The separate authenticated client snapshot retains its existing
+limits. There is no background polling or live telemetry. Assets are served
+locally, without a CDN. Source links are opened only when clicked. The explorer
 uses the same owner and queue as the tools; it cannot mutate facts. For a trusted remote machine, use an explicit
 SSH port forward rather than opening the service to the network.
 

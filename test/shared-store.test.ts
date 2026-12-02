@@ -160,7 +160,7 @@ test("schema stays lazy; symlink aliases share an owner; private API rejects una
     assert.equal((await stat(descriptorPath(path))).mode & 0o777, 0o600);
     const url = `http://127.0.0.1:${endpoint.port}`;
     assert.equal((await fetch(`${url}/snapshot`)).status, 403);
-    for (const route of ["/", "/index.html", "/app.js", "/style.css", "/cytoscape.js", "/api/graph", "/mnemos-logo.svg", "/mnemos-icon.svg", "/mnemos-icon-32.png"]) {
+    for (const route of ["/", "/index.html", "/app.js", "/style.css", "/sigma.js", "/graphology.js", "/graph-view.js", "/api/graph", "/mnemos-logo.svg", "/mnemos-icon.svg", "/mnemos-icon-32.png"]) {
       assert.equal((await fetch(url + route)).status, 404);
     }
     await assert.rejects(graph.url(), /explorer is disabled/i);
@@ -183,8 +183,8 @@ test("shared service serves the plain browser URL and snapshot without auth, but
     const url = `http://127.0.0.1:${endpoint.port}/`;
     const index = await fetch(url);
     assert.equal(index.status, 200);
-    assert.match(await index.text(), /cytoscape\.js/);
-    for (const asset of ["app.js", "style.css", "cytoscape.js", "mnemos-logo.svg", "mnemos-icon.svg", "mnemos-icon-32.png"]) {
+    assert.match(await index.text(), /sigma\.js/);
+    for (const asset of ["app.js", "style.css", "sigma.js", "graphology.js", "graph-view.js", "mnemos-logo.svg", "mnemos-icon.svg", "mnemos-icon-32.png"]) {
       assert.equal((await fetch(new URL(asset, url))).status, 200);
     }
     const snapshot = await fetch(new URL("api/graph", url), { headers: { Origin: new URL(url).origin } });

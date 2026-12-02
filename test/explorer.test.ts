@@ -4,9 +4,11 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { get } from "node:http";
-import lbug, { type QueryResult } from "@ladybugdb/core";
+import { loadLadybug, type QueryResult } from "../src/ladybug.js";
 import { startExplorer } from "../src/explorer.js";
 import { GraphStore, type GraphSnapshot } from "../src/store.js";
+
+const lbug = loadLadybug();
 
 test("explorer serves local assets and bounded graph data, without mutation or cross-origin access", async () => {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-explorer-"));
@@ -24,7 +26,7 @@ test("explorer serves local assets and bounded graph data, without mutation or c
     assert.equal(index.headers.get("referrer-policy"), "no-referrer");
     assert.equal(index.headers.get("access-control-allow-origin"), null);
     const html = await index.text();
-    assert.match(html, /cytoscape\.js/);
+    assert.match(html, /sigma\.js/);
     assert.match(html, /<title>Mnemos · Knowledge Graph<\/title>/);
     for (const [file, type] of [["mnemos-logo.svg", "image/svg+xml"], ["mnemos-icon.svg", "image/svg+xml"], ["mnemos-icon-32.png", "image/png"]]) {
       const icon: Response = await fetch(new URL(file!, explorer.url));
@@ -33,7 +35,7 @@ test("explorer serves local assets and bounded graph data, without mutation or c
       assert.ok((await icon.arrayBuffer()).byteLength > 100);
     }
     assert.doesNotMatch(html, /<script>alert/);
-    for (const asset of ["app.js", "style.css", "cytoscape.js"]) {
+    for (const asset of ["app.js", "style.css", "sigma.js", "graphology.js", "graph-view.js"]) {
       const assetResponse: Response = await fetch(new URL(asset, explorer.url));
       assert.equal(assetResponse.status, 200);
       assert.ok((await assetResponse.text()).length > 100);

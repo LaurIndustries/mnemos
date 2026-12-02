@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.8.0]
+
+- Switched the explorer canvas to Sigma.js, with keyboard-accessible zoom controls
+  and a browseable entity list and inspector when WebGL 2 is unavailable.
+- Added explorer navigation history, filter-preserving relationship traversal,
+  and ranked, multi-term search with connected entities shown separately.
+- The explorer defaults to clustering by entity type and supports snapshots of
+  up to 20,000 entities and 20,000 relationships. Large lists are paginated.
+- Explorer type colors are generated from type names, including custom types.
+- Added a default read-only investigation shell with Graph, Table, Timeline,
+  shareable scopes, and dependency tracing. The labeled Payments demo includes
+  dated and disputed evidence; Graph overview retains the full-snapshot layout.
+- Use the official LadybugDB 0.22.3 prebuilt platform packages directly,
+  removing the native build toolchain and its vulnerable archive dependency
+  from production installations. Platforms without a prebuild are unsupported.
+
 ## [0.7.0]
 
 - Only `knowledge-graph service start` and `restart` can launch the shared

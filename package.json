@@ -1,6 +1,6 @@
 {
   "name": "@laurindustries/mnemos",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Mnemos: a shared LadybugDB knowledge graph for Pi, OpenCode, MCP, and the CLI",
   "type": "module",
   "license": "MIT",
@@ -50,12 +50,12 @@
     "prepack": "npm run typecheck && npm run check:docs && node scripts/package-members.mjs"
   },
   "dependencies": {
-    "@ladybugdb/core": "0.22.3",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "ajv": "^8.20.0",
-    "cytoscape": "3.35.0",
+    "graphology": "0.26.0",
     "jiti": "^2.7.0",
     "proper-lockfile": "^4.1.2",
+    "sigma": "4.0.6",
     "yaml": "^2.9.1"
   },
   "peerDependencies": {
@@ -93,6 +93,11 @@
   },
   "optionalDependencies": {
     "@huggingface/tokenizers": "0.2.0",
+    "@ladybugdb/core-darwin-arm64": "0.22.3",
+    "@ladybugdb/core-darwin-x64": "0.22.3",
+    "@ladybugdb/core-linux-arm64": "0.22.3",
+    "@ladybugdb/core-linux-x64": "0.22.3",
+    "@ladybugdb/core-win32-x64": "0.22.3",
     "onnxruntime-web": "1.30.0"
   }
 }

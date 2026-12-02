@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Mnemos · Knowledge Graph</title>
+  <link rel="icon" href="mnemos-icon-32.png" type="image/png" sizes="32x32">
+  <link rel="icon" href="mnemos-icon.svg" type="image/svg+xml" sizes="any">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="graphology.js"></script>
+  <script defer src="sigma.js"></script>
+  <script defer src="graph-view.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1><img src="mnemos-logo.svg" width="142" height="35" alt="Mnemos"></h1>
+      <span class="brand-caption">Knowledge graph</span>
+      <span class="badge">local · read-only</span>
+    </div>
+    <nav aria-label="Explorer actions">
+      <button id="back" disabled>Back</button><button id="forward" disabled>Forward</button>
+      <button id="schema">Schema</button><button id="refresh">Refresh</button>
+      <a href="./">Investigation</a>
+    </nav>
+  </header>
+  <div id="database" class="database"></div>
+  <main>
+    <aside class="catalog" aria-label="Entity browser">
+      <div class="catalog-controls" role="search" aria-labelledby="catalog-title">
+        <h2 id="catalog-title">Entities</h2>
+        <label for="search">Search entities</label>
+        <input id="search" type="search" placeholder="Name, ID, path, description…" autocomplete="off">
+        <div class="filters">
+          <label>Entity type<select id="type"><option value="">All entities</option></select></label>
+          <label>Repo kind<select id="kind"><option value="">All kinds</option></select></label>
+          <label>Stage<select id="stage"><option value="">All stages</option></select></label>
+          <label>Draw edges<select id="edge"><option value="">All relationships</option></select></label>
+        </div>
+        <label class="check"><input id="context" type="checkbox" checked> Include connected entities</label>
+        <button id="reset">Clear filters / show all</button>
+      </div>
+      <nav id="entity-pages" aria-label="Entity result pages" hidden>
+        <button id="prev-page" aria-label="Previous results page">‹</button>
+        <span id="page-range" aria-live="polite"></span>
+        <button id="next-page" aria-label="Next results page">›</button>
+      </nav>
+      <div id="entities" class="entities" aria-labelledby="catalog-title"></div>
+    </aside>
+    <section class="canvas" aria-label="Interactive directed graph">
+      <div class="graph-toolbar">
+        <div class="graph-tools" role="group" aria-label="Graph view controls">
+          <button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button>
+          <button id="fit">Fit graph</button><button id="layout">Re-layout</button>
+          <label class="layout-mode">Layout <select id="layout-mode"><option value="type">Type clusters</option><option value="links">Connections</option></select></label>
+        </div>
+        <div id="scope" class="scope" hidden>
+          <button id="exit-focus" hidden>Exit neighborhood</button><button id="hide-reveal" hidden>Hide revealed entity</button>
+          <p id="scope-text"></p>
+        </div>
+      </div>
+      <div class="graph-stage">
+        <div id="graph" role="img" aria-label="Knowledge graph. Use the entity list for keyboard navigation."></div>
+        <div id="graph-empty" class="empty" hidden></div>
+        <p id="graph-unavailable" class="empty" hidden>Graph drawing requires WebGL 2. You can still browse entities and relationships in the side panels.</p>
+      </div>
+      <div class="graph-key"><div class="legend" aria-label="Entity colors"></div><p id="graph-help">Drag the background to pan · use + / − to zoom · select a node or arrow to inspect</p></div>
+    </section>
+    <aside id="details" class="details" aria-label="Selection details" tabindex="0">
+      <h2>Explore your platform</h2>
+      <p>Select an entity to inspect its attributes and follow incoming or outgoing relationships.</p>
+      <p>Click an arrow for its evidence. Use the entity list and relationship buttons for keyboard navigation.</p>
+      <p>No environments or dependencies are inferred by this explorer.</p>
+    </aside>
+  </main>
+  <footer id="status" role="status" aria-live="polite">Loading graph…</footer>
+</body>
+</html>

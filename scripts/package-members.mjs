@@ -37,6 +37,7 @@ src/embeddings.ts
 src/env.ts
 src/explorer.ts
 src/index.ts
+src/ladybug.ts
 src/legacy-v5.json
 src/mcp.ts
 src/ontology.ts
@@ -53,7 +54,13 @@ src/shared-store.ts
 src/store.ts
 src/tool-contract.ts
 src/web/app.js
+src/web/graph-view.js
 src/web/index.html
+src/web/investigation-data.js
+src/web/investigation-graph.js
+src/web/investigation.css
+src/web/investigation.js
+src/web/overview.html
 src/web/mnemos-icon-32.png
 src/web/mnemos-icon.svg
 src/web/mnemos-logo.svg

@@ -3,7 +3,7 @@ import { ONTOLOGY, edgeRules, endpointTypes, renderedSchema } from "./ontology.j
 import { assertCompatible, columns, loadOntology, legacyOntologyPath, sqlType, validateValue, validateOntology, deepFreeze, type Ontology, type Attribute } from "./config.js";
 import { isDeepStrictEqual } from "node:util";
 import { dirname, resolve } from "node:path";
-import lbug, { type LbugValue } from "@ladybugdb/core";
+import { loadLadybug, type Connection, type Database, type LbugValue } from "./ladybug.js";
 import type { Embed } from "./embeddings.js";
 import { MAX_CANDIDATES, VectorCache, rankEntities } from "./semantic-search.js";
 import {
@@ -45,6 +45,9 @@ export interface GraphSnapshot {
   schema: typeof GRAPH_SCHEMA;
 }
 
+const snapshotLimits = { nodes: 1000, edges: 4000 };
+const explorerLimits = { nodes: 20_000, edges: 20_000 };
+
 const baseColumns: Record<string, Attribute> = { id: {type: "string"}, name: {type: "string"}, created_at: {type: "string"}, updated_at: {type: "string"}, kind: {type: "string"}, stage: {type: "string"}, localPath: {type: "string"}, gitlabUrl: {type: "string"} };
 const ident = (name: string) => `\`${name.replaceAll("`", "``")}\``;
 const entityColumns = (alias: string, config: Ontology) => `label(${alias}) AS entity_type, ` + Object.keys({...baseColumns, ...columns(config)}).map(k => `${alias}.${ident(k)} AS ${ident(k)}`).join(", ");
@@ -52,8 +55,8 @@ const entityColumns = (alias: string, config: Ontology) => `label(${alias}) AS e
 /** One queued native connection in the shared owner. Handles open on the first operation. */
 export class GraphStore {
   readonly path: string;
-  private db?: InstanceType<typeof lbug.Database>;
-  private conn?: InstanceType<typeof lbug.Connection>;
+  private db?: Database;
+  private conn?: Connection;
   private readonly waiting = new Set<() => Promise<void>>();
   private running = false;
   private closed = false;
@@ -141,12 +144,13 @@ export class GraphStore {
 
   private async open() {
     if (this.conn) return;
+    const native = loadLadybug();
     await mkdir(dirname(this.path), { recursive: true, mode: 0o700 });
     // Bound memory and CPU use inside the Pi process.
-    this.db = new lbug.Database(this.path, 256 * 1024 * 1024);
+    this.db = new native.Database(this.path, 256 * 1024 * 1024);
     try {
       await this.db.init();
-      this.conn = new lbug.Connection(this.db, 2);
+      this.conn = new native.Connection(this.db, 2);
       await this.conn.init();
       this.conn.setQueryTimeout(5_000);
       const tables = await this.rows("CALL show_tables() RETURN name, type");
@@ -222,8 +226,17 @@ export class GraphStore {
     return this.queue(() => this.release());
   }
 
-  /** Read-only, bounded browser snapshot. Uses the same queue/connection as model tools. */
   snapshot(signal?: AbortSignal): Promise<GraphSnapshot> {
+    return this.readSnapshot(snapshotLimits, signal);
+  }
+
+  /** Keep the larger browser allowance separate from the authenticated client snapshot. */
+  explorerSnapshot(signal?: AbortSignal): Promise<GraphSnapshot> {
+    return this.readSnapshot(explorerLimits, signal);
+  }
+
+  /** Read-only snapshot on the same queue/connection as model tools. */
+  private readSnapshot(limits: typeof snapshotLimits, signal?: AbortSignal): Promise<GraphSnapshot> {
     if (this.closed) return Promise.reject(new Error("Knowledge graph is closed"));
     return this.queue(async () => {
       signal?.throwIfAborted();
@@ -234,13 +247,18 @@ export class GraphStore {
       signal?.throwIfAborted();
       const totalEdges = hasEdges ? Number((await this.rows("MATCH ()-[r]->() RETURN count(*) AS count"))[0]!.count) : 0;
       signal?.throwIfAborted();
-      const nodes = await this.rows(`MATCH (n) RETURN ${entityColumns("n", this.ontology)} ORDER BY id LIMIT 1000`) as unknown as Entity[];
+      const nodes = await this.rows(`MATCH (n) RETURN ${entityColumns("n", this.ontology)} ORDER BY id LIMIT $limit`, { limit: limits.nodes }) as unknown as Entity[];
       signal?.throwIfAborted();
+      // IDs are globally unique. A cutoff in the same sort order identifies the
+      // exact node prefix without passing (or scanning) a list of thousands of IDs.
+      const lastId = nodes.length < totalNodes ? nodes.at(-1)?.id : undefined;
       const edges = hasEdges && nodes.length ? await this.rows(`MATCH (a)-[r]->(b)
-        WHERE a.id IN $ids AND b.id IN $ids
+        ${lastId === undefined ? "" : "WHERE a.id <= $lastId AND b.id <= $lastId"}
         RETURN a.id AS from, b.id AS to, label(r) AS edge_type,
           ${this.edgeColumns()}
-        ORDER BY from, edge_type, to LIMIT 4000`, { ids: nodes.map((node) => node.id) }) as unknown as GraphEdge[] : [];
+        ORDER BY from, edge_type, to LIMIT $limit`, {
+          limit: limits.edges, ...(lastId === undefined ? {} : { lastId }),
+        }) as unknown as GraphEdge[] : [];
       signal?.throwIfAborted();
       return { database: this.path, nodes, edges, totalNodes, totalEdges,
         truncated: nodes.length < totalNodes || edges.length < totalEdges, schema: renderedSchema(this.ontology) };

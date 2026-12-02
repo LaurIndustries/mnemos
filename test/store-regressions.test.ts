@@ -4,7 +4,7 @@ import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { stringify } from "yaml";
-import lbug, { type QueryResult } from "@ladybugdb/core";
+import { loadLadybug, type QueryResult } from "../src/ladybug.js";
 import { GraphStore, type GraphSnapshot } from "../src/store.js";
 import { ONTOLOGY } from "../src/ontology.js";
 import { SharedGraphStore } from "../src/shared-store.js";
@@ -14,6 +14,8 @@ import { request } from "node:http";
 import { setTimeout as delay } from "node:timers/promises";
 import { deferred } from "./async-helpers.js";
 import { startTestService, stopService } from "./service-helpers.js";
+
+const lbug = loadLadybug();
 
 const project = (id: string) => ({ action: "upsert_entity", id, name: id, entity_type: "Project" } as const);
 

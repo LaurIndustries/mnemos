@@ -18,9 +18,13 @@ npm test
 # Optional real-browser tests (install Chromium once):
 npx playwright install chromium
 npm run test:browser
+# Run only the real-service 20,000-entity / 20,000-edge browser test:
+npx tsx --test browser/explorer-scale.test.ts
+# Exercise the source-backed investigation and capture the desktop demo:
+PI_MNEMOS_REFERENCE=/path/to/mnemos-desktop.png npx tsx --test browser/investigation.test.ts
 ```
 
-To use an existing compatible Chromium binary, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`. Browser tests check search, filtering, directed relationship navigation and evidence, schema, refresh, narrow layouts, safe data rendering, and absence of external network requests.
+To use an existing compatible Chromium binary, set `PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH`. Browser tests check search, filtering, navigation history, Sigma.js node and edge picking, the fallback when WebGL 2 is disabled, schema, refresh, narrow layouts, safe data rendering, and absence of external network requests.
 
 Adapter tests verify that Pi, OpenCode, and MCP fail cleanly without a running
 service, then attach after explicit startup. None registers an ontology editor.

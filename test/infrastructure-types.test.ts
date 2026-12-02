@@ -3,8 +3,10 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import lbug, { type QueryResult } from "@ladybugdb/core";
+import { loadLadybug, type QueryResult } from "../src/ladybug.js";
 import { GraphStore } from "../src/store.js";
+
+const lbug = loadLadybug();
 
 async function fixture(fn: (store: GraphStore, path: string) => Promise<void>) {
   const dir = await mkdtemp(join(tmpdir(), "pi-kg-infrastructure-"));

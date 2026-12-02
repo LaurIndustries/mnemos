@@ -4,9 +4,10 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright";
-import type { Core } from "cytoscape";
+import type { MultiDirectedGraph } from "graphology";
+import type Sigma from "sigma";
 
-declare const cy: Core; // Top-level binding in the loaded explorer script.
+declare const graphView: { graph: MultiDirectedGraph; renderer: Sigma }; // Loaded explorer script.
 import { SharedGraphStore } from "../src/shared-store.js";
 import { startTestService, stopService } from "../test/service-helpers.js";
 import { deferred } from "../test/async-helpers.js";
@@ -20,8 +21,8 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     await startTestService(store.path);
-    const explorer = { url: await store.url() };
-    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    const explorer = { url: new URL("overview.html", await store.url()).href };
+    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args: ["--enable-unsafe-swiftshader"] });
     await store.execute({ action: "upsert_entity", id: "p", entity_type: "Project", name: "Platform" });
     await store.execute({ action: "upsert_entity", id: "live", entity_type: "Repo", kind: "terragrunt", name: "Live infrastructure", localPath: "/work/live" });
     await store.execute({ action: "upsert_entity", id: "module", entity_type: "Repo", kind: "terraform-module", name: "VPC module", description: "<img src=x onerror=alert(1)>" });
@@ -44,6 +45,18 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     assert.equal(await page.locator('link[rel=icon][type="image/svg+xml"]').getAttribute("href"), "mnemos-icon.svg");
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("4 total entities"));
     assert.equal(await page.locator(".entity").count(), 4);
+    assert.equal(await page.getByLabel("Layout").inputValue(), "type");
+    const position = () => page.evaluate(() => graphView.graph.getNodeAttributes("n:live").x);
+    const clusteredX = await position();
+    await page.getByLabel("Layout").selectOption("links");
+    assert.notEqual(await position(), clusteredX);
+    await page.getByLabel("Layout").selectOption("type");
+    assert.equal(await position(), clusteredX);
+    await page.locator("#search").fill("module terraform"); // Tokens can match across attributes.
+    assert.deepEqual(await page.locator(".entity strong").allTextContents(), ["VPC module", "Live infrastructure"]);
+    assert.deepEqual(await page.locator(".catalog-group").allTextContents(), ["Matches (1)", "Context (1)"]);
+    await page.locator("#search").fill("no such entity");
+    assert.match(await page.locator("#entities").innerText(), /Try a shorter search/);
     await page.locator("#search").fill("vpc");
     assert.equal(await page.locator(".entity").count(), 2); // Match plus its caller.
     const contextRow = page.locator(".entity.context");
@@ -101,7 +114,24 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     assert.equal(await page.locator(":focus").innerText(), "From: Live infrastructure");
     await page.keyboard.press("Enter");
     assert.equal(await panelFocused(), true);
-    assert.equal(await page.locator("#stage").inputValue(), "");
+    assert.equal(await page.locator("#stage").inputValue(), "production");
+    assert.match(await page.locator("#scope-text").innerText(), /Outside current view: Live infrastructure/);
+    assert.equal(await page.locator('.entity[aria-current="true"] strong').innerText(), "Live infrastructure");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    assert.equal(await page.locator("#details h2").innerText(), "CALLS");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    assert.equal(await page.locator("#details h2").innerText(), "Live infrastructure");
+    await page.getByRole("button", { name: "Back", exact: true }).click();
+    assert.equal(await page.locator("#details h2").innerText(), "Production");
+    assert.equal(await page.locator(".entity").count(), 1);
+    await page.getByRole("button", { name: "Forward", exact: true }).click();
+    assert.equal(await page.locator("#details h2").innerText(), "Live infrastructure");
+    await page.getByRole("button", { name: "Focus neighborhood" }).click();
+    assert.equal(await page.locator(".entity").count(), 2); // Anchor plus the filtered neighbor.
+    await page.getByRole("button", { name: "Exit neighborhood" }).click();
+    assert.equal(await page.locator("#stage").inputValue(), "production");
+    assert.equal(await page.locator(".entity").count(), 1);
+    await page.locator("#reset").click();
     await page.getByRole("button", { name: "Focus neighborhood" }).click();
     assert.equal(await page.locator(".entity").count(), 4);
     await page.locator("#edge").selectOption("CALLS");
@@ -111,7 +141,7 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#refresh")?.disabled);
     assert.equal(await page.locator("#search").inputValue(), "VPC");
     assert.equal(await page.locator("#edge").inputValue(), "CALLS");
-    assert.equal(await page.locator(".entity").count(), 1);
+    assert.equal(await page.locator(".entity").count(), 2); // Match plus the neighborhood anchor.
     assert.equal(await page.locator("#details h2").innerText(), "Live infrastructure");
     await page.locator("#search").clear();
     assert.equal(await page.locator(".entity").count(), 2); // Neighborhood focus survived.
@@ -141,9 +171,15 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("7 total entities"));
     assert.equal(await page.locator(".entity").count(), 7);
     if (process.env.PI_KG_SCREENSHOT) await page.screenshot({ path: process.env.PI_KG_SCREENSHOT });
-    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 375, height: 844 });
     await page.locator("#fit").click();
+    const ratio = await page.evaluate(() => graphView.renderer.getCamera().ratio);
+    await page.getByRole("button", { name: "Zoom in" }).press("Enter");
+    assert.ok(await page.evaluate(() => graphView.renderer.getCamera().ratio) < ratio);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+    await page.getByRole("button", { name: /^Production Environment/ }).click();
+    assert.equal(await panelFocused(), true);
+    assert.equal(await page.locator("#details h2").innerText(), "Production");
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
     // Simulate a lost connection without waiting for Chromium's speculative
@@ -154,6 +190,19 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     await page.locator("#search").fill("production");
     assert.match(await page.locator("#status").innerText(), /Cannot refresh/);
     assert.equal(await page.locator("#status.error").count(), 1);
+
+    const fallback = await browser.newPage();
+    await fallback.addInitScript(() => {
+      const getContext = HTMLCanvasElement.prototype.getContext;
+      HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, ...args: unknown[]) {
+        return args[0] === "webgl2" ? null : Reflect.apply(getContext, this, args);
+      } as typeof getContext;
+    });
+    await fallback.goto(explorer.url);
+    await fallback.locator("#graph-unavailable").waitFor({ state: "visible" });
+    await fallback.locator(".entity").filter({ hasText: "Live infrastructure" }).click();
+    await fallback.getByRole("button", { name: "Inspect CALLS evidence" }).click();
+    assert.match(await fallback.locator("#details").innerText(), /terragrunt.hcl:2/);
   } finally { await browser?.close(); await store.close(); await stopService(store.path); await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -163,28 +212,28 @@ test("rendered canvas taps inspect a directed edge and node; refresh tracks evid
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
   try {
     await startTestService(store.path);
-    const url = await store.url();
+    const url = new URL("overview.html", await store.url()).href;
     await store.execute({ action: "upsert_entity", id: "p", entity_type: "Project", name: "Project" });
     await store.execute({ action: "upsert_entity", id: "r", entity_type: "Repo", name: "Repo", kind: "generic" });
     const edge = { action: "upsert_edge", from: "p", to: "r", edge_type: "HAS_REPO", source: "original evidence" } as const;
     await store.execute(edge);
-    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH });
+    browser = await chromium.launch({ headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args: ["--enable-unsafe-swiftshader"] });
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("2 total entities"));
     const graph = await page.locator("#graph").boundingBox();
     assert.ok(graph);
     const point = await page.evaluate(() => {
-      cy.nodes('[entityId = "p"]').positions({ x: 0, y: 0 });
-      cy.nodes('[entityId = "r"]').positions({ x: 300, y: 0 });
-      cy.fit(undefined, 50);
-      return cy.edges().first().renderedMidpoint();
+      const { graph, renderer } = graphView;
+      const start = renderer.graphToViewport(graph.getNodeAttributes("n:p") as { x: number; y: number });
+      const end = renderer.graphToViewport(graph.getNodeAttributes("n:r") as { x: number; y: number });
+      return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
     });
     await page.mouse.click(graph.x + point.x, graph.y + point.y);
     assert.equal(await page.locator("#details h2").innerText(), "HAS_REPO");
     assert.match(await page.locator("#details").innerText(), /From: Project\s+To: Repo/);
     assert.equal(await page.locator(".entity.selected").count(), 0);
-    const selectedEdges = () => page.evaluate(() => cy.edges(":selected").map(e => JSON.parse(e.data("relationshipKey"))));
+    const selectedEdges = () => page.evaluate(() => graphView.graph.filterEdges((_id, attrs) => attrs.selected).map(key => JSON.parse(key)));
     assert.deepEqual(await selectedEdges(), [["p", "HAS_REPO", "r"]]);
     assert.equal(await page.evaluate(() => document.activeElement?.id === "details"), false);
 
@@ -228,7 +277,7 @@ test("rendered canvas taps inspect a directed edge and node; refresh tracks evid
     await refresh();
     assert.match(await page.locator("#details").innerText(), /relationship is not in the refreshed snapshot/);
     assert.deepEqual(await selectedEdges(), []);
-    const node = await page.evaluate(() => cy.nodes('[entityId = "r"]')[0]!.renderedPosition());
+    const node = await page.evaluate(() => graphView.renderer.graphToViewport(graphView.graph.getNodeAttributes("n:r") as { x: number; y: number }));
     await page.mouse.click(graph.x + node.x, graph.y + node.y);
     assert.equal(await page.locator("#details h2").innerText(), "Repo");
   } finally { await browser?.close(); await store.close(); await stopService(store.path); await rm(dir, { recursive: true, force: true }); }

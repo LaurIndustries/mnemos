@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
+import { dirname, join } from "node:path";
 import type { GraphSnapshot } from "./store.js";
 
 export interface ExplorerServer {
@@ -11,15 +12,26 @@ export interface ExplorerServer {
 
 const webAssets = {
   "index.html": "text/html; charset=utf-8",
+  "overview.html": "text/html; charset=utf-8",
+  "investigation.css": "text/css; charset=utf-8",
+  "investigation.js": "text/javascript; charset=utf-8",
+  "investigation-data.js": "text/javascript; charset=utf-8",
+  "investigation-graph.js": "text/javascript; charset=utf-8",
   "app.js": "text/javascript; charset=utf-8",
+  "graph-view.js": "text/javascript; charset=utf-8",
   "style.css": "text/css; charset=utf-8",
   "mnemos-logo.svg": "image/svg+xml",
   "mnemos-icon.svg": "image/svg+xml",
   "mnemos-icon-32.png": "image/png",
 } as const;
 
+const graphAssets = {
+  "graphology.js": (require: NodeJS.Require) => join(dirname(require.resolve("graphology")), "graphology.umd.min.js"),
+  "sigma.js": (require: NodeJS.Require) => join(dirname(require.resolve("sigma/package.json")), "dist", "sigma.min.js"),
+};
+
 export const explorerPaths = new Set([
-  "/", "/cytoscape.js", "/api/graph", ...Object.keys(webAssets).map(file => `/${file}`),
+  "/", "/api/graph", ...[...Object.keys(webAssets), ...Object.keys(graphAssets)].map(file => `/${file}`),
 ]);
 
 /** Read-only handler reusable by the shared HTTP service and isolated explorer tests. */
@@ -29,7 +41,9 @@ export async function createExplorerHandler(snapshot: (signal: AbortSignal) => P
   for (const [file, type] of Object.entries(webAssets)) {
     assets.set(file, { type, data: await readFile(new URL(`./web/${file}`, import.meta.url)) });
   }
-  assets.set("cytoscape.js", { type: "text/javascript; charset=utf-8", data: await readFile(require.resolve("cytoscape/dist/cytoscape.min.js")) });
+  for (const [file, resolve] of Object.entries(graphAssets)) {
+    assets.set(file, { type: "text/javascript; charset=utf-8", data: await readFile(resolve(require)) });
+  }
   return async (req: IncomingMessage, res: ServerResponse) => {
     const origin = getOrigin();
     res.setHeader("Cache-Control", "no-store");

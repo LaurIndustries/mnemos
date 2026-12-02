@@ -37,7 +37,7 @@ export async function startService(path: string, idleMs = IDLE_MS, port = servic
   let lastUse = Date.now();
   let stopping = false;
   let shutdown: Promise<void> | undefined;
-  const browser = explorerEnabled() ? await createExplorerHandler(signal => graph.snapshot(signal), "/", () => `http://127.0.0.1:${endpoint.port}`) : undefined;
+  const browser = explorerEnabled() ? await createExplorerHandler(signal => graph.explorerSnapshot(signal), "/", () => `http://127.0.0.1:${endpoint.port}`) : undefined;
   const server = createServer(async (req, res) => {
     const reply = (status: number, data: unknown) => {
       if (res.destroyed || res.headersSent) return;

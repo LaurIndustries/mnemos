@@ -14,10 +14,15 @@ assert.throws(() => require.resolve('@earendil-works/pi-coding-agent'));
 assert.equal(typeof GraphClient, 'function');
 assert.throws(() => require.resolve('@opencode/plugin'));
 assert.throws(() => require.resolve('typebox'));
+// Inspect the exact clean install, not packages visible on ancestor/global
+// Node resolution paths (which may contain a development-only tar).
+const consumerLock = JSON.parse(await readFile('package-lock.json', 'utf8'));
+assert.deepEqual(Object.keys(consumerLock.packages).filter(path => /(?:^|\/)node_modules\/(?:@ladybugdb\/core|cmake-js|tar)$/.test(path)), []);
+assert.equal(require(`@ladybugdb/core-${process.platform}-${process.arch}`).VERSION, '0.22.3');
 assert.equal(typeof (await import('onnxruntime-web/wasm')).InferenceSession.create, 'function');
 assert.equal(typeof (await import('@huggingface/tokenizers')).Tokenizer, 'function');
 const base = 'node_modules/@laurindustries/mnemos/';
-for (const file of ['src/ontology.yaml', 'src/legacy-v5.json', 'src/web/app.js', 'src/web/index.html', 'src/web/style.css', 'src/web/mnemos-logo.svg', 'src/web/mnemos-icon.svg', 'src/web/mnemos-icon-32.png', 'docs/assets/mnemos-readme.svg', 'LICENSE', 'CHANGELOG.md', 'docs/release.md', 'examples/ontology.extended.yaml']) await access(base + file);
+for (const file of ['src/ontology.yaml', 'src/legacy-v5.json', 'src/web/app.js', 'src/web/graph-view.js', 'src/web/index.html', 'src/web/style.css', 'src/web/mnemos-logo.svg', 'src/web/mnemos-icon.svg', 'src/web/mnemos-icon-32.png', 'docs/assets/mnemos-readme.svg', 'LICENSE', 'CHANGELOG.md', 'docs/release.md', 'examples/ontology.extended.yaml']) await access(base + file);
 const meta = JSON.parse(await readFile(base + 'package.json', 'utf8'));
 assert.deepEqual(Object.keys(meta.bin).sort(), ['knowledge-graph', 'knowledge-graph-mcp']);
 function launcher(name, args = []) {
@@ -84,7 +89,9 @@ try {
   const page = await fetch(`http://127.0.0.1:${endpoint.port}/`);
   assert.equal(page.status, 404);
   assert.equal((await fetch(`http://127.0.0.1:${endpoint.port}/api/graph`)).status, 404);
-  assert.equal((await fetch(`http://127.0.0.1:${endpoint.port}/cytoscape.js`)).status, 404);
+  for (const asset of ['sigma.js', 'graphology.js', 'graph-view.js', 'investigation-data.js', 'overview.html']) {
+    assert.equal((await fetch(`http://127.0.0.1:${endpoint.port}/${asset}`)).status, 404);
+  }
 
   if (process.platform === 'linux') assert.equal(JSON.parse(cli('service', 'stop')).stopped, true);
   else await stopOwner();
@@ -98,10 +105,16 @@ try {
     assert.equal(response.status, 200, path);
     return response;
   };
-  assert.match(await (await get('')).text(), /Mnemos · Knowledge Graph/);
-  const bundle = await get('cytoscape.js');
-  assert.match(bundle.headers.get('content-type'), /javascript/);
-  assert.ok((await bundle.text()).length > 10_000);
+  assert.match(await (await get('')).text(), /Mnemos · Knowledge Graph[\s\S]*investigation\.js/);
+  assert.match(await (await get('overview.html')).text(), /Mnemos · Knowledge Graph[\s\S]*graph-view\.js/);
+  for (const asset of ['investigation.js', 'investigation-data.js', 'investigation-graph.js', 'investigation.css']) {
+    assert.ok((await (await get(asset)).text()).length > 100);
+  }
+  for (const asset of ['sigma.js', 'graphology.js']) {
+    const bundle = await get(asset);
+    assert.match(bundle.headers.get('content-type'), /javascript/);
+    assert.ok((await bundle.text()).length > 10_000);
+  }
   const graph = await (await get('api/graph')).json();
   assert.deepEqual(graph.nodes.map(node => node.id), ['smoke']);
 } finally {
