@@ -24,7 +24,7 @@ does not change the ontology, and editing YAML does not create a repo.
 | Pi | `/kg schema` |
 | Pi, OpenCode, or MCP | Call `knowledge_graph` with `{"action":"schema"}` |
 | Terminal | `knowledge-graph schema --human` (omit `--human` for JSON) |
-| Explorer | Select **Schema** if the explorer is enabled |
+| Explorer | Open **Graph overview**, then select **Schema** |
 
 The command/tool schema checks do not write ontology YAML or start database
 storage. The explorer itself runs on a live owner.
@@ -133,7 +133,7 @@ Use `attributes` for custom writes and `filters` for exact entity search:
 {"action":"upsert_edge","from":"service:api","to":"environment:test","edge_type":"SERVES","attributes":{"weight":0.5}}
 ```
 
-Tool enums and attribute parameter definitions, `schema`, `/kg schema`, and explorer labels/schema are derived from configuration. `schema` includes machine-readable `attribute_definitions` / `shared_attribute_definitions` as well as human descriptions. Legacy top-level attributes remain accepted when configured; do not supply the same attribute both top-level and inside `attributes`. Entity and edge output exposes scalar columns directly. Search covers all string columns; `filters` supports exact equality on configured entity attributes. Neighbors and snapshots include custom attributes. The explorer searches all string attributes and displays arbitrary attributes; its dedicated dropdowns remain kind/stage/type/relationship filters rather than a general query builder.
+Tool enums and attribute parameter definitions, `schema`, `/kg schema`, and explorer labels/schema are derived from configuration. `schema` includes machine-readable `attribute_definitions` / `shared_attribute_definitions` as well as human descriptions. Legacy top-level attributes remain accepted when configured; do not supply the same attribute both top-level and inside `attributes`. Entity and edge output exposes scalar columns directly. Search covers all string columns; `filters` supports exact equality on configured entity attributes. Neighbors and snapshots include custom attributes. In the explorer, [Graph overview](operations.md#graph-overview) searches all string attributes and displays arbitrary attributes. Its dropdowns filter kind, stage, entity type, or relationship type; they are not a general query builder. The default [Investigation](operations.md#investigation) view searches names, aliases, and source identifiers.
 
 ### Compatibility and migration
 
@@ -149,7 +149,8 @@ To activate a change, [stop the owner and back up the database](operations.md#ba
 Restart clients with the same YAML and graph settings. Mnemos reads the
 configuration when each process starts and checks a SHA-256 fingerprint
 against the owner before using storage. A mismatch is an error, not a reason
-to kill the live owner. Service protocol v5 also checks explorer settings.
+to kill the live owner. Opening the explorer also checks that the running
+owner has it enabled.
 
 Opening storage can apply additive changes. Try a candidate on a separate
 database path with a distinct port (or port `0`) first. Use a fresh database

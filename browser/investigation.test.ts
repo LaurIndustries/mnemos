@@ -25,6 +25,64 @@ async function openDependency(page: Page) {
   await page.locator("#inspector-content h2").getByText("depends on", { exact: true }).waitFor();
 }
 
+test("workspace and catalog default to dark and remember theme changes", async () => {
+  const host = await fixtureHost();
+  const browser = await launch();
+  try {
+    const page = await browser.newPage();
+    await page.goto(new URL("?workspace=payments-demo&view=all", host.url).href);
+    const toggle = page.getByRole("button", { name: "Dark mode" });
+    const theme = () => page.evaluate(() => getComputedStyle(document.documentElement).colorScheme);
+    assert.equal(await theme(), "dark");
+    await toggle.click();
+    assert.equal(await theme(), "light");
+    await page.goto(new URL("overview.html", host.url).href);
+    assert.equal(await page.locator("#tab-table").count(), 1);
+    await page.getByRole("heading", { name: "Graph overview" }).waitFor();
+    assert.equal(await theme(), "light");
+    await toggle.click();
+    assert.equal(await theme(), "dark");
+    await page.reload();
+    assert.equal(await toggle.getAttribute("aria-pressed"), "true");
+  } finally { await browser.close(); await host.close(); }
+});
+
+test("overview, inspection and focus share filters and navigation", async () => {
+  const host = await fixtureHost();
+  const browser = await launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    const errors: string[] = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.goto(host.url);
+    await page.getByRole("link", { name: /Explore demo/ }).click();
+    await page.locator("#map canvas").first().waitFor();
+    assert.match(await page.locator("#view-count").innerText(), /10 entities/);
+    const card = page.locator("#map-cards").getByRole("button", { name: "Inspect payments-api", exact: true });
+    await card.click();
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "payments-api");
+    await page.locator("#zoom-in").click();
+    await afterPaint(page);
+    assert.equal(await card.getAttribute("aria-pressed"), "true");
+    await page.locator("#fit").click();
+    await page.getByLabel("Graph layout").selectOption("type");
+    await page.getByLabel("Entity type", { exact: true }).selectOption("Service");
+    await page.getByRole("combobox", { name: "Environment", exact: true }).selectOption("production");
+    await page.getByRole("tab", { name: "Table" }).click();
+    await page.getByRole("button", { name: "Inspect payments-api" }).first().click();
+    await page.getByRole("button", { name: "Focus entity" }).click();
+    assert.equal(await page.locator("#focus-heading").innerText(), "payments-api");
+    await page.getByRole("button", { name: "← All entities" }).click();
+    await page.reload();
+    await page.getByRole("heading", { name: "Service network" }).waitFor();
+    assert.equal(await page.locator("#environment").inputValue(), "production");
+    assert.equal(await page.locator("#tab-table").getAttribute("aria-selected"), "true");
+    await page.getByRole("tab", { name: "Graph" }).click();
+    assert.equal(await page.locator("#layout").inputValue(), "type");
+    assert.deepEqual(errors, []);
+  } finally { await browser.close(); await host.close(); }
+});
+
 test("keyboard search opens payments-api and a real Sigma edge click opens source evidence", async () => {
   const host = await fixtureHost();
   const browser = await launch();

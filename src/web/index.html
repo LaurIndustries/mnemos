@@ -6,9 +6,13 @@
   <title>Mnemos · Knowledge Graph</title>
   <link rel="icon" href="mnemos-icon-32.png" type="image/png" sizes="32x32">
   <link rel="icon" href="mnemos-icon.svg" type="image/svg+xml" sizes="any">
+  <link rel="stylesheet" href="theme.css">
+  <script src="theme.js"></script>
   <link rel="stylesheet" href="investigation.css">
+  <link rel="stylesheet" href="style.css">
   <script defer src="graphology.js"></script>
   <script defer src="sigma.js"></script>
+  <script defer src="graph-view.js"></script>
   <script type="module" src="investigation.js"></script>
 </head>
 <body>
@@ -24,15 +28,26 @@
       <label class="select-field"><span>Environment</span><select id="environment"><option value="">All environments</option></select></label>
       <label class="select-field"><span>Effective time</span><select id="time-mode"><option value="current">Current</option><option value="historical">As of date</option></select></label>
       <label id="date-field" class="select-field" hidden><span>As of date (UTC)</span><input id="effective-date" type="date"></label>
-      <a id="workspace-link" class="top-link" href="?workspace=payments-demo">Try demo</a>
+      <a id="workspace-link" class="top-link" href="?workspace=payments-demo&amp;view=all">Try demo</a>
+      <button id="theme-toggle" type="button" aria-label="Dark mode" aria-pressed="true">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14A9 9 0 0 1 10 4a9 9 0 1 0 10 10Z"/></svg>
+        <span>Dark mode</span>
+      </button>
     </div>
   </header>
   <main class="shell">
     <aside id="filters-panel" class="sidebar" aria-label="Search and filters">
-      <div class="sidebar-title"><span class="eyebrow">Knowledge graph</span><h2>Explore</h2><p id="data-note">Loading workspace…</p><button id="hide-filters" class="mobile-only">Hide filters</button></div>
+      <div class="sidebar-title"><div class="section-heading"><h2>Explorer</h2><div class="history"><button id="back" aria-label="Back" title="Back" disabled>←</button><button id="forward" aria-label="Forward" title="Forward" disabled>→</button></div></div><p id="data-note">Loading workspace…</p><button id="hide-filters" class="mobile-only">Hide filters</button></div>
       <section class="filter-section" aria-labelledby="result-heading">
         <div class="section-heading"><h3 id="result-heading">Entities</h3><span id="result-count" class="count"></span></div>
+        <select id="entity-type" aria-label="Entity type"><option value="">All entity types</option></select>
+        <div class="facets" id="facets">
+          <label>Repo kind<select id="kind"></select></label>
+          <label>Stage<select id="stage"></select></label>
+        </div>
+        <div class="section-heading filter-actions"><label><input id="context" type="checkbox" checked> Include connected entities</label><button class="text-button" id="reset">Reset</button></div>
         <div id="result-list" role="listbox" aria-labelledby="result-heading"></div>
+        <div id="pages" hidden><button id="prev" aria-label="Previous results page">‹</button><span id="range"></span><button id="next" aria-label="Next results page">›</button></div>
         <p id="search-note" class="muted" hidden></p>
       </section>
       <section class="filter-section" aria-labelledby="predicate-heading">
@@ -43,34 +58,48 @@
         <div class="section-heading"><h3 id="impact-heading" tabindex="-1">Dependents</h3><button id="close-impact" class="text-button">Close</button></div>
         <div id="impact-results"></div>
       </section>
-      <nav class="sidebar-footer" aria-label="Explorer tools"><a id="overview-link" href="overview.html">Graph overview</a><button id="reload" class="text-button">Refresh</button></nav>
+      <nav class="sidebar-footer" aria-label="Explorer tools"><button id="schema" class="text-button" disabled>Schema</button><button id="reload" class="text-button"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 11a8 8 0 1 0-2 7M20 4v7h-7"/></svg>Refresh</button></nav>
     </aside>
     <section class="main-view" aria-labelledby="focus-heading">
       <div class="focus-bar">
-        <div><p class="eyebrow">Investigation / Entity</p><h1 id="focus-heading" tabindex="-1">Explorer</h1><p id="focus-scope" class="scope muted"></p></div>
-        <div class="focus-actions"><button id="toggle-filters" class="mobile-only" aria-controls="filters-panel" aria-expanded="false">Filters &amp; search</button><button id="open-inspector" class="mobile-only" aria-haspopup="dialog">Inspect</button><button id="share" class="quiet">Copy view link</button></div>
+        <div><button id="overview" class="text-button" hidden>← All entities</button><h1 id="focus-heading" tabindex="-1">Explorer</h1><p id="focus-scope" class="scope muted"></p></div>
+        <div class="focus-actions"><button id="toggle-filters" class="mobile-only" aria-controls="filters-panel" aria-expanded="false">Filters &amp; search</button><button id="open-inspector" class="mobile-only" aria-haspopup="dialog">Inspect</button><button id="share" class="quiet"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2m3 6a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></svg>Copy view link</button></div>
       </div>
       <div class="view-bar">
         <div class="view-tabs" role="tablist" aria-label="Investigation view">
-          <button type="button" id="tab-graph" role="tab" aria-controls="graph-panel" aria-selected="true">Graph</button>
-          <button type="button" id="tab-table" role="tab" aria-controls="table-panel" aria-selected="false" tabindex="-1">Table</button>
-          <button type="button" id="tab-timeline" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">Timeline</button>
+          <button type="button" id="tab-graph" role="tab" aria-controls="graph-panel" aria-selected="true"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M8 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm14-2a3 3 0 1 1-6 0 3 3 0 1 1 6 0Zm-6 14a3 3 0 1 1-6 0 3 3 0 1 1 6 0ZM8 7l8-2M7 10l5 6m2 0 4-8"/></svg>Graph</button>
+          <button type="button" id="tab-table" role="tab" aria-controls="table-panel" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v16H3zM3 10h18M3 15h18M10 10v10"/></svg>Table</button>
+          <button type="button" id="tab-timeline" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 9-9 9 9 0 0 0-9 9Zm9-5v5l4 2"/></svg>Timeline</button>
         </div>
         <span id="view-count" class="view-count"></span>
       </div>
       <section id="graph-panel" class="dot-grid" role="tabpanel" aria-labelledby="tab-graph">
+        <div id="map" aria-hidden="true"></div><div id="map-cards"></div>
         <div id="canvas" aria-hidden="true"></div><div id="node-cards"></div>
+        <div id="empty-graph" hidden>
+          <svg viewBox="0 0 240 120" aria-hidden="true">
+            <path d="M30 78 78 30 120 62 183 24 211 81 120 62 77 101 30 78M78 30 77 101" fill="none" stroke="#a9bfeb" stroke-width="2"/>
+            <g stroke="white" stroke-width="4">
+              <circle cx="30" cy="78" r="10" fill="#087e79"/><circle cx="78" cy="30" r="13" fill="#8651ce"/>
+              <circle cx="77" cy="101" r="8" fill="#438138"/><circle cx="183" cy="24" r="9" fill="#ab4087"/>
+              <circle cx="211" cy="81" r="12" fill="#bc570d"/><circle cx="120" cy="62" r="19" fill="#295edc"/>
+            </g>
+          </svg>
+          <h2>Your graph is empty</h2>
+          <p>Refresh after adding entities to your local graph, or explore a sample payments platform.</p>
+          <a href="?workspace=payments-demo&amp;view=all">Explore demo →</a>
+        </div>
         <div id="graph-message" class="graph-message" hidden></div>
-        <div id="graph-tools" class="canvas-tools" role="group" aria-label="Graph view controls"><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit graph</button></div>
+        <div id="graph-tools" hidden class="canvas-tools" role="group" aria-label="Graph view controls"><select id="layout" aria-label="Graph layout"><option value="links">Connections</option><option value="type">Type clusters</option></select><button id="relayout" title="Re-layout graph" aria-label="Re-layout graph">↻</button><button id="zoom-out" aria-label="Zoom out">−</button><button id="zoom-in" aria-label="Zoom in">+</button><button id="fit">Fit graph</button></div>
         <div class="canvas-caption" id="canvas-caption"></div>
       </section>
       <section id="table-panel" class="data-panel" role="tabpanel" aria-labelledby="tab-table" tabindex="0" hidden></section>
       <section id="timeline-panel" class="data-panel" role="tabpanel" aria-labelledby="tab-timeline" tabindex="0" hidden></section>
       <div id="status" class="status-bar" role="status" aria-live="polite"></div>
     </section>
-    <aside id="inspector" aria-label="Inspector"><div id="inspector-content"></div></aside>
+    <aside id="inspector" aria-label="Inspector"><div class="inspector-bar"><strong>Inspector</strong><button id="dismiss" class="text-button" hidden>Clear selection</button></div><div id="inspector-content" tabindex="-1"></div></aside>
   </main>
-  <dialog id="inspector-drawer" aria-labelledby="drawer-heading"><div class="dialog-bar"><h2 id="drawer-heading">Inspector</h2><button id="close-inspector">Close</button></div><div id="drawer-body"></div></dialog>
+  <dialog id="inspector-drawer" aria-labelledby="drawer-heading"><div class="dialog-bar"><h2 id="drawer-heading">Inspector</h2><button id="drawer-dismiss" class="text-button" hidden>Clear selection</button><button id="close-inspector">Close</button></div><div id="drawer-body"></div></dialog>
   <dialog id="source-preview" aria-labelledby="preview-title"><div class="dialog-bar"><div><span class="eyebrow">Fixture source preview</span><h2 id="preview-title"></h2></div><button id="close-preview">Close</button></div><div id="preview-body"></div></dialog>
 </body>
 </html>

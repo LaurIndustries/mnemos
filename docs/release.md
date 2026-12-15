@@ -39,11 +39,11 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 2. Set the new version in `package.json` and `package-lock.json`, update the
    install examples and changelog, and push the reviewed release commit.
 3. Publish a stable GitHub Release with a tag matching the manifest, such as
-   `v0.8.0` for `0.8.0`. Drafts, prereleases, and ordinary pushes do not publish.
+   `v0.9.0` for `0.9.0`. Drafts, prereleases, and ordinary pushes do not publish.
    The workflow runs checks, packs the tagged checkout, then publishes that
    artifact from a separate OIDC-enabled job.
 4. Check the workflow conclusion and confirm the version with
-   `npm view @laurindustries/mnemos@0.8.0 version`. A GitHub Release can exist
+   `npm view @laurindustries/mnemos@0.9.0 version`. A GitHub Release can exist
    even if the npm job fails. If npm has accepted the version, do not try to
    overwrite it; use a new patch version for corrections.
 
@@ -52,13 +52,11 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 - The OpenCode adapter is type-checked against `@opencode/plugin` 2.4.3. Its
   native plugin descriptor does not need an SDK copy at runtime. Pi loads the
   same JSON Schema as the other adapters, without a bundled TypeBox copy.
-- The 0.6.0 local audit found **0** production advisories and **15 moderate**
-  in the full development tree (0 high/critical). The repository overrides
-  `cross-spawn` to 7.1.2 to replace the SDKs' vulnerable pin. The remaining
-  [glob](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) and
-  [minimatch](https://github.com/advisories/GHSA-g3hv-75wg-m249) advisories do
-  not block 0.6.0 because they are confined to development dependencies.
-  Counts are a snapshot, not a guarantee.
+- The 0.8.0 audit found **zero production advisories**. The full development
+  tree had 14 moderate and three high advisories; those dependencies are not
+  present in a clean production consumer, so they did not block 0.8.0. The
+  repository overrides `cross-spawn` to 7.1.2 to replace the SDKs' vulnerable
+  pin. Re-run both audits for every release; these counts describe 0.8.0 only.
 - Starting with 0.8.0, Mnemos installs LadybugDB 0.22.3 directly from its
   official optional platform packages. This keeps the same engine and removes
   the automatic source-build toolchain (including `cmake-js` and `tar`) from
@@ -78,17 +76,20 @@ removes temporary files. Set `KG_PACKAGE_AUDIT_OUTPUT` to retain the report.
 
 ## Local release evidence
 
-These are prior verification results, not a claim that every later change has
-passed full host acceptance. Re-run the checks for the final tarball.
+[Mnemos 0.8.0](https://github.com/LaurIndustries/mnemos/releases/tag/v0.8.0)
+was published to [npm](https://www.npmjs.com/package/@laurindustries/mnemos/v/0.8.0).
+These results apply to that release; re-run the gates on the next candidate.
 
-- On Linux x64, Node 22.19.0 and 24.22.3 passed all 45 unit/integration tests,
-  both Chromium tests, documentation checks, and production tarball smoke.
-  A normal lifecycle pack also succeeded.
-- Pi 1.6.1 discovered the tarball-installed extension without the TypeBox warning;
-  `/kg schema` worked before and after an interactive `/reload`.
-- OpenCode 2.4.1 loaded the tarball-installed adapter from a local path. A separate
-  Bun adapter smoke wrote a graph record, rejected a pre-aborted mutation, and
-  read the record back. This does not verify model-driven tool execution in OpenCode.
+- [Release CI](https://github.com/LaurIndustries/mnemos/actions/runs/46841508986)
+  passed on Linux x64 with Node 22.19.0 and 24, including 73 Node tests, eight
+  Chromium tests, docs checks, and package smoke.
+- The candidate tarball was installed in isolated Pi 1.6.1 and OpenCode 2.4.1
+  profiles. Both hosts invoked `knowledge_graph`, cancelled an in-flight
+  request, and left the shared owner usable after exit. The model responses
+  were deterministic fixtures; no external model provider was needed.
+- The [publish workflow](https://github.com/LaurIndustries/mnemos/actions/runs/46841991037)
+  smoke-tested and audited the exact tarball it published. Public registry
+  verification confirmed `0.8.0` as `latest`.
 
 See [development](development.md) for test coverage and [operations](operations.md)
 for deployment and data-safety limits. Publication, Git initialization, remote

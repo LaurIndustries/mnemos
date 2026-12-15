@@ -73,7 +73,30 @@ function layoutTypes(graph) {
   graph.updateEachNodeAttributes((id, attrs) => ({ ...attrs, ...positions.get(id) }), { attributes: ["x", "y"] });
 }
 
-function createGraphView(container, { onNode, onEdge, onUnavailable }) {
+// Keep type colors consistent in the catalog, inspector and both graph renderers.
+const entityColors = new Map(Object.entries({
+  Service: "#5686fa", Infrastructure: "#17ae9b", Job: "#e57c36", Team: "#d45aa9",
+  Environment: "#69ad46", Repository: "#966bee", Decision: "#d59832",
+}));
+function entityColor(type) {
+  if (!entityColors.has(type)) {
+    let hash = 2166136261;
+    for (const char of type) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
+    const hue = ((hash >>> 0) % 360) / 30;
+    const lightness = .56 + ((hash >>> 20) & 7) / 100;
+    const chroma = .24 + ((hash >>> 12) & 15) / 100;
+    const rgb = [0, 8, 4].map(offset => {
+      const k = (offset + hue) % 12;
+      const channel = lightness - chroma * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+      return Math.round(Math.min(1, channel) * 255).toString(16).padStart(2, "0");
+    });
+    entityColors.set(type, "#" + rgb.join(""));
+  }
+  return entityColors.get(type);
+}
+
+function createGraphView(container, { onNode, onEdge, onUnavailable, layer, cardFor, compactLayout = false }) {
+  let light = document.documentElement.dataset.theme === "light";
   // Prefix entity IDs before passing them to renderer caches keyed by object properties.
   const nodeKey = id => `n:${id}`;
   let graph = new graphology.MultiDirectedGraph();
@@ -81,7 +104,76 @@ function createGraphView(container, { onNode, onEdge, onUnavailable }) {
   let markedNode, markedEdge;
   let markedIncident = [];
   let renderer;
-  const applyLayout = () => (mode === "links" ? layoutConnections : layoutTypes)(graph);
+  const cards = new Map();
+  let cardWidth;
+  function clearCards() {
+    layer.replaceChildren();
+    cards.clear();
+  }
+  // Keep the same HTML controls as the focused neighborhood, but don't create
+  // thousands of overlapping buttons when looking at an entire snapshot.
+  function syncCards() {
+    if (!renderer || layer.hidden || !container.clientWidth) {
+      if (cards.size) clearCards();
+      return;
+    }
+    const { width, height } = renderer.getDimensions();
+    cardWidth ??= parseFloat(getComputedStyle(layer).getPropertyValue("--card-width"));
+    const visible = new Map();
+    const place = attrs => {
+      const { x, y } = renderer.graphToViewport(attrs);
+      if (x < 0 || y < 0 || x > width || y > height) return;
+      const left = Math.max(cardWidth / 2 + 3, Math.min(width - cardWidth / 2 - 3, x));
+      for (const top of [y - 34, y + 34]) {
+        if (top < 25 || top > height - 25) continue;
+        let overlaps = false;
+        for (const other of visible.values()) {
+          if (Math.abs(other.left - left) < cardWidth + 6 && Math.abs(other.top - top) < 54) {
+            overlaps = true;
+            break;
+          }
+        }
+        if (!overlaps) {
+          visible.set(attrs.entityId, { left, top, selected: !!attrs.selected });
+          break;
+        }
+      }
+    };
+    if (markedNode) place(graph.getNodeAttributes(markedNode));
+    const density = graph.order * renderer.getCamera().ratio ** 2;
+    if (density <= Math.max(36, width * height / (cardWidth * 40))) {
+      graph.forEachNode((key, attrs) => { if (key !== markedNode) place(attrs); });
+    }
+    for (const [id, card] of cards) {
+      if (visible.has(id)) continue;
+      card.remove();
+      cards.delete(id);
+    }
+    for (const [id, { left, top, selected }] of visible) {
+      let card = cards.get(id);
+      if (!card) {
+        card = cardFor(id);
+        cards.set(id, card);
+        layer.append(card);
+      }
+      card.style.left = `${left}px`;
+      card.style.top = `${top}px`;
+      card.classList.toggle("is-selected", selected);
+      card.querySelector("button").setAttribute("aria-pressed", String(selected));
+    }
+  }
+  function applyLayout() {
+    if (mode === "type") return layoutTypes(graph);
+    if (!compactLayout || graph.order < 4 || graph.order > 12) return layoutConnections(graph);
+    // A single ring keeps short chains and isolated nodes from compressing a small graph.
+    const [hub, ...ring] = graph.nodes().sort((a, b) => graph.degree(b) - graph.degree(a));
+    const aspect = Math.max(0.7, container.clientWidth / Math.max(1, container.clientHeight));
+    graph.mergeNodeAttributes(hub, { x: 0, y: 0 });
+    ring.forEach((id, i) => {
+      const angle = 2 * Math.PI * i / ring.length;
+      graph.mergeNodeAttributes(id, { x: aspect * Math.cos(angle), y: Math.sin(angle) });
+    });
+  }
   try {
     const { pathLine, pathCurved, pathLoop, extremityArrow, layerPlain } = Sigma.rendering;
     renderer = new Sigma(graph, container, {
@@ -92,7 +184,7 @@ function createGraphView(container, { onNode, onEdge, onUnavailable }) {
         itemSizesReference: "screen",
         dragPositionToAttributes: ({ x, y }) => ({ x, y }),
       },
-      primitives: { edges: {
+      primitives: { nodes: { shapes: [Sigma.rendering.sdfSquare()] }, edges: {
         paths: [pathLine(), pathCurved(), pathLoop()], layers: [layerPlain()],
         extremities: [extremityArrow({ lengthRatio: 5, widthRatio: 3 })], defaultHead: "arrow",
       } },
@@ -102,16 +194,16 @@ function createGraphView(container, { onNode, onEdge, onUnavailable }) {
           color: { attribute: "color" }, opacity: ({ context }) => context ? 0.55 : 1,
           size: ({ selected, size }, { isHovered }) => selected ? Math.max(size, 5) : isHovered ? Math.max(size, 3) : size,
           depth: { whenData: "selected", then: "topNodes", else: "nodes" },
-          labelColor: "#d8e4f6", labelSize: 13, labelPosition: "below",
-          labelVisibility: { whenData: "selected", then: "visible", else: { whenState: "isHovered", then: "visible", else: "auto" } },
-          backdropVisibility: ({ selected }, { isHovered }) => selected || isHovered ? "visible" : "hidden",
-          backdropColor: "#172642", backdropBorderColor: "#a5c6ff", backdropBorderWidth: 1,
+          labelColor: () => light ? "#243652" : "#d8e4f6", labelSize: 13, labelPosition: "below",
+          labelVisibility: { whenState: "isHovered", then: "visible", else: "hidden" },
+          backdropVisibility: (_, { isHovered }) => isHovered ? "visible" : "hidden",
+          backdropColor: () => light ? "#ffffff" : "#172642", backdropBorderColor: "#a5c6ff", backdropBorderWidth: 1,
           backdropArea: "label", backdropPadding: 4, cursor: "pointer",
         },
         edges: {
           label: { attribute: "label" },
           parallelPath: "curved", selfLoopPath: "loop",
-          color: ({ highlighted }, { isHovered }) => highlighted || isHovered ? "#b0c9ff" : "#647c9e",
+          color: ({ highlighted }, { isHovered }) => highlighted || isHovered ? (light ? "#275bdd" : "#b0c9ff") : (light ? "#92a7c7" : "#647c9e"),
           size: ({ selected, dense }) => selected ? 2.8 : dense ? 0.65 : 1.35,
           opacity: ({ highlighted, dense }, { isHovered }) => dense && !highlighted && !isHovered ? 0.24 : 1,
           depth: ({ highlighted }, { isHovered }) => highlighted || isHovered ? "topEdges" : "edges",
@@ -120,9 +212,14 @@ function createGraphView(container, { onNode, onEdge, onUnavailable }) {
         },
       },
     });
+    window.addEventListener("themechange", () => {
+      light = document.documentElement.dataset.theme === "light";
+      renderer.refresh();
+    });
     renderer.on("clickNode", ({ node }) => onNode(graph.getNodeAttribute(node, "entityId")));
     renderer.on("clickEdge", ({ edge }) => onEdge(edge));
-    new ResizeObserver(() => renderer.refresh()).observe(container);
+    renderer.on("afterRender", syncCards);
+    new ResizeObserver(() => { cardWidth = undefined; renderer.refresh(); }).observe(container);
   } catch (error) {
     console.warn("Unable to initialize the graph canvas", error);
     renderer = undefined;
@@ -146,10 +243,11 @@ function createGraphView(container, { onNode, onEdge, onUnavailable }) {
       const changed = force || graph.order !== nodes.length || graph.size !== edges.length
         || nodes.some(({ id }) => !graph.hasNode(nodeKey(id))) || edges.some(({ key }) => !graph.hasEdge(key));
       if (changed) {
+        clearCards();
         graph = new graphology.MultiDirectedGraph();
         markedNode = markedEdge = undefined;
         markedIncident = [];
-        const size = nodes.length < 60 ? 8 : nodes.length < 600 ? 4 : nodes.length < 3000 ? 2.5 : 1.5;
+        const size = nodes.length < 60 ? 5 : nodes.length < 600 ? 4 : nodes.length < 3000 ? 2.5 : 1.5;
         for (const { id, ...attrs } of nodes) graph.addNode(nodeKey(id), { x: 0, y: 0, size, entityId: id, ...attrs });
         for (const { key, from, to, label } of edges) graph.addDirectedEdgeWithKey(key, nodeKey(from), nodeKey(to), { label, dense: edges.length > 1000 });
         if (renderer) {

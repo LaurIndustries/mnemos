@@ -4,6 +4,8 @@ Mnemos gives coding agents a shared, local place to keep facts worth remembering
 A graph answer can tell you how things connect and where the claim came from;
 it is not proof that the claim is still true.
 
+[Feature overview](feature-overview.md) · [Graph explorer](operations.md#graph-explorer)
+
 ## Start using Mnemos
 
 | I want to… | Go to |
@@ -11,7 +13,8 @@ it is not proof that the claim is still true.
 | Try the graph without a model or agent | [Create and query a demo graph](getting-started.md#try-it-from-the-terminal) |
 | Connect a coding agent | [Pi](getting-started.md#connect-pi) · [OpenCode 2](getting-started.md#connect-opencode-2) · [MCP setup](mcp.md) |
 | Find the arguments for a command or tool | [CLI and tool reference](cli.md) |
-| See the graph in a browser | [Enable the local explorer](operations.md#graph-explorer) |
+| Try evidence inspection and impact tracing | [Walk through the Payments demo](operations.md#try-the-payments-demo) |
+| Browse the full local snapshot or inspect its schema | [Open Graph overview](operations.md#graph-overview) |
 
 ## Make it yours
 
@@ -29,4 +32,4 @@ it is not proof that the claim is still true.
 - [Switch Pi loaders](relocation.md): migrate an earlier installation without loading twice.
 - [Brand assets](branding.md): use the wordmark, app icon, and GitHub preview.
 
-[Back to Mnemos](../README.md) · [Changelog](../CHANGELOG.md)
+[Back to Mnemos](../README.md) · [Changelog](../CHANGELOG.md) · [v0.9.0](https://github.com/LaurIndustries/mnemos/tree/v0.9.0)

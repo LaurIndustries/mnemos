@@ -37,27 +37,27 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     page.on("request", (request) => { if (!request.url().startsWith(new URL(explorer.url).origin)) external.push(request.url()); });
     await page.goto(explorer.url);
     assert.equal(await page.title(), "Mnemos · Knowledge Graph");
-    assert.equal(await page.getByRole("heading", { level: 1, name: "Mnemos" }).count(), 1);
+    assert.equal(await page.getByRole("link", { name: "Mnemos home" }).count(), 1);
     await page.waitForFunction(() => {
-      const logo = document.querySelector<HTMLImageElement>(".brand img");
+      const logo = document.querySelector<HTMLImageElement>(".identity img");
       return logo?.complete && logo.naturalWidth > 0;
     });
     assert.equal(await page.locator('link[rel=icon][type="image/svg+xml"]').getAttribute("href"), "mnemos-icon.svg");
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("4 total entities"));
     assert.equal(await page.locator(".entity").count(), 4);
-    assert.equal(await page.getByLabel("Layout").inputValue(), "type");
+    assert.equal(await page.getByLabel("Graph layout").inputValue(), "type");
     const position = () => page.evaluate(() => graphView.graph.getNodeAttributes("n:live").x);
     const clusteredX = await position();
-    await page.getByLabel("Layout").selectOption("links");
+    await page.getByLabel("Graph layout").selectOption("links");
     assert.notEqual(await position(), clusteredX);
-    await page.getByLabel("Layout").selectOption("type");
+    await page.getByLabel("Graph layout").selectOption("type");
     assert.equal(await position(), clusteredX);
-    await page.locator("#search").fill("module terraform"); // Tokens can match across attributes.
+    await page.locator("#entity-search").fill("module terraform"); // Tokens can match across attributes.
     assert.deepEqual(await page.locator(".entity strong").allTextContents(), ["VPC module", "Live infrastructure"]);
     assert.deepEqual(await page.locator(".catalog-group").allTextContents(), ["Matches (1)", "Context (1)"]);
-    await page.locator("#search").fill("no such entity");
-    assert.match(await page.locator("#entities").innerText(), /Try a shorter search/);
-    await page.locator("#search").fill("vpc");
+    await page.locator("#entity-search").fill("no such entity");
+    assert.match(await page.locator("#search-note").innerText(), /Try a shorter search/);
+    await page.locator("#entity-search").fill("vpc");
     assert.equal(await page.locator(".entity").count(), 2); // Match plus its caller.
     const contextRow = page.locator(".entity.context");
     const checkContrast = async (state: string) => {
@@ -89,85 +89,86 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     await page.locator("#context").uncheck();
     assert.equal(await page.locator(".entity").count(), 1);
     await page.locator(".entity").click();
-    assert.match(await page.locator("#details").innerText(), /<img src=x onerror=alert\(1\)>/);
-    assert.equal(await page.locator("#details img").count(), 0);
+    assert.match(await page.locator("#inspector-content").innerText(), /<img src=x onerror=alert\(1\)>/);
+    assert.equal(await page.locator("#inspector-content img").count(), 0);
     await page.locator("#reset").click();
     await page.locator("#kind").selectOption("terragrunt");
     assert.equal(await page.locator(".entity").count(), 1);
     await page.locator("#reset").click();
     await page.locator("#stage").selectOption("production");
     await page.locator(".entity").click();
-    assert.match(await page.locator("#details").innerText(), /Incoming \(1\)/);
-    const panelFocused = () => page.evaluate(() => document.activeElement?.id === "details");
+    assert.match(await page.locator("#inspector-content").innerText(), /Incoming \(1\)/);
+    const panelFocused = () => page.evaluate(() => document.activeElement?.id === "inspector-content");
     await page.keyboard.press("Tab"); // Focus neighborhood
+    await page.keyboard.press("Tab"); // Show dependents
     await page.keyboard.press("Tab"); // Incoming relation
     assert.match(await page.locator(":focus").innerText(), /Live infrastructure/);
     await page.keyboard.press("Enter");
     assert.equal(await panelFocused(), true);
-    assert.match(await page.locator("#details h2").innerText(), /Live infrastructure/);
-    for (let i = 0; i < 3; i++) await page.keyboard.press("Tab");
+    assert.match(await page.locator("#inspector-content h2").innerText(), /Live infrastructure/);
+    for (let i = 0; i < 4; i++) await page.keyboard.press("Tab");
     assert.equal(await page.locator(":focus").getAttribute("aria-label"), "Inspect CALLS evidence");
     await page.keyboard.press("Enter");
     assert.equal(await panelFocused(), true);
-    assert.match(await page.locator("#details").innerText(), /terragrunt.hcl:2/);
+    assert.match(await page.locator("#inspector-content").innerText(), /terragrunt.hcl:2/);
     await page.keyboard.press("Tab");
     assert.equal(await page.locator(":focus").innerText(), "From: Live infrastructure");
     await page.keyboard.press("Enter");
     assert.equal(await panelFocused(), true);
     assert.equal(await page.locator("#stage").inputValue(), "production");
-    assert.match(await page.locator("#scope-text").innerText(), /Outside current view: Live infrastructure/);
+    assert.match(await page.locator("#focus-scope").innerText(), /Outside current view: Live infrastructure/);
     assert.equal(await page.locator('.entity[aria-current="true"] strong').innerText(), "Live infrastructure");
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    assert.equal(await page.locator("#details h2").innerText(), "CALLS");
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "CALLS");
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    assert.equal(await page.locator("#details h2").innerText(), "Live infrastructure");
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "Live infrastructure");
     await page.getByRole("button", { name: "Back", exact: true }).click();
-    assert.equal(await page.locator("#details h2").innerText(), "Production");
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "Production");
     assert.equal(await page.locator(".entity").count(), 1);
     await page.getByRole("button", { name: "Forward", exact: true }).click();
-    assert.equal(await page.locator("#details h2").innerText(), "Live infrastructure");
-    await page.getByRole("button", { name: "Focus neighborhood" }).click();
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "Live infrastructure");
+    await page.getByRole("button", { name: "Focus entity" }).click();
     assert.equal(await page.locator(".entity").count(), 2); // Anchor plus the filtered neighbor.
-    await page.getByRole("button", { name: "Exit neighborhood" }).click();
+    await page.getByRole("button", { name: "← All entities" }).click();
     assert.equal(await page.locator("#stage").inputValue(), "production");
     assert.equal(await page.locator(".entity").count(), 1);
     await page.locator("#reset").click();
-    await page.getByRole("button", { name: "Focus neighborhood" }).click();
+    await page.getByRole("button", { name: "Focus entity" }).click();
     assert.equal(await page.locator(".entity").count(), 4);
-    await page.locator("#edge").selectOption("CALLS");
+    await page.getByRole("checkbox", { name: "calls", exact: true }).check();
     assert.equal(await page.locator(".entity").count(), 2);
-    await page.locator("#search").fill("VPC");
-    await page.locator("#refresh").click();
-    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#refresh")?.disabled);
-    assert.equal(await page.locator("#search").inputValue(), "VPC");
-    assert.equal(await page.locator("#edge").inputValue(), "CALLS");
+    await page.locator("#entity-search").fill("VPC");
+    await page.locator("#reload").click();
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#reload")?.disabled);
+    assert.equal(await page.locator("#entity-search").inputValue(), "VPC");
+    assert.equal(await page.getByRole("checkbox", { name: "calls", exact: true }).isChecked(), true);
     assert.equal(await page.locator(".entity").count(), 2); // Match plus the neighborhood anchor.
-    assert.equal(await page.locator("#details h2").innerText(), "Live infrastructure");
-    await page.locator("#search").clear();
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "Live infrastructure");
+    await page.locator("#entity-search").clear();
     assert.equal(await page.locator(".entity").count(), 2); // Neighborhood focus survived.
     await page.locator("#schema").click();
-    assert.match(await page.locator("#details").innerText(), /Schema v5/);
-    assert.match(await page.locator("#details").innerText(), /K8sContext \/ AzureSubscription → Environment/);
+    assert.match(await page.locator("#inspector-content").innerText(), /Schema v5/);
+    assert.match(await page.locator("#inspector-content").innerText(), /K8sContext \/ AzureSubscription → Environment/);
     await page.locator("#reset").click();
     await store.execute({ action: "upsert_entity", id: "context", entity_type: "K8sContext", name: "Platform Kubernetes", source: "confirmed inventory" });
     await store.execute({ action: "upsert_entity", id: "subscription", entity_type: "AzureSubscription", name: "Platform Subscription", source: "confirmed inventory" });
     for (const from of ["context", "subscription"]) {
       await store.execute({ action: "upsert_edge", from, to: "prod", edge_type: "IN_ENVIRONMENT", source: "verified association" });
     }
-    await page.locator("#refresh").click();
+    await page.locator("#reload").click();
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("6 total entities"));
-    assert.equal(await page.locator("#details h2").innerText(), "Schema v5");
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "Schema v5");
     for (const type of ["K8sContext", "AzureSubscription"]) {
-      await page.locator("#type").selectOption(type);
+      await page.locator("#entity-type").selectOption(type);
       assert.equal(await page.locator(".entity").count(), 1);
       await page.locator(".entity").click();
-      assert.match(await page.locator("#details").innerText(), /IN_ENVIRONMENT/);
-      await page.locator("#details .relation").filter({ hasText: "Production" }).click();
-      assert.equal(await page.locator("#details h2").innerText(), "Production");
+      assert.match(await page.locator("#inspector-content").innerText(), /IN_ENVIRONMENT/);
+      await page.locator("#inspector-content .relation").filter({ hasText: "Production" }).click();
+      assert.equal(await page.locator("#inspector-content h2").innerText(), "Production");
       await page.locator("#reset").click();
     }
     await store.execute({ action: "upsert_entity", id: "dev", entity_type: "Environment", name: "Development", stage: "nonproduction" });
-    await page.locator("#refresh").click();
+    await page.locator("#reload").click();
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("7 total entities"));
     assert.equal(await page.locator(".entity").count(), 7);
     if (process.env.PI_KG_SCREENSHOT) await page.screenshot({ path: process.env.PI_KG_SCREENSHOT });
@@ -177,17 +178,19 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
     await page.getByRole("button", { name: "Zoom in" }).press("Enter");
     assert.ok(await page.evaluate(() => graphView.renderer.getCamera().ratio) < ratio);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
-    await page.getByRole("button", { name: /^Production Environment/ }).click();
+    await page.getByRole("button", { name: "Filters & search" }).click();
+    await page.getByRole("option", { name: /^Production Environment/ }).click();
     assert.equal(await panelFocused(), true);
-    assert.equal(await page.locator("#details h2").innerText(), "Production");
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "Production");
     assert.deepEqual(errors, []);
     assert.deepEqual(external, []);
+    await page.locator("#close-inspector").click();
     // Simulate a lost connection without waiting for Chromium's speculative
     // sockets to close. The owner is shut down after the browser in finally.
     await page.route("**/api/graph", route => route.abort("connectionrefused"), { times: 1 });
-    await page.locator("#refresh").click();
+    await page.locator("#reload").click();
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("Cannot refresh"));
-    await page.locator("#search").fill("production");
+    await page.locator("#entity-search").fill("production");
     assert.match(await page.locator("#status").innerText(), /Cannot refresh/);
     assert.equal(await page.locator("#status.error").count(), 1);
 
@@ -199,10 +202,10 @@ test("browser can search, filter, inspect, traverse, focus, refresh, and resize 
       } as typeof getContext;
     });
     await fallback.goto(explorer.url);
-    await fallback.locator("#graph-unavailable").waitFor({ state: "visible" });
+    await fallback.locator("#graph-message").waitFor({ state: "visible" });
     await fallback.locator(".entity").filter({ hasText: "Live infrastructure" }).click();
     await fallback.getByRole("button", { name: "Inspect CALLS evidence" }).click();
-    assert.match(await fallback.locator("#details").innerText(), /terragrunt.hcl:2/);
+    assert.match(await fallback.locator("#inspector-content").innerText(), /terragrunt.hcl:2/);
   } finally { await browser?.close(); await store.close(); await stopService(store.path); await rm(dir, { recursive: true, force: true }); }
 });
 
@@ -221,7 +224,7 @@ test("rendered canvas taps inspect a directed edge and node; refresh tracks evid
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(url);
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("2 total entities"));
-    const graph = await page.locator("#graph").boundingBox();
+    const graph = await page.locator("#map").boundingBox();
     assert.ok(graph);
     const point = await page.evaluate(() => {
       const { graph, renderer } = graphView;
@@ -230,16 +233,16 @@ test("rendered canvas taps inspect a directed edge and node; refresh tracks evid
       return { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
     });
     await page.mouse.click(graph.x + point.x, graph.y + point.y);
-    assert.equal(await page.locator("#details h2").innerText(), "HAS_REPO");
-    assert.match(await page.locator("#details").innerText(), /From: Project\s+To: Repo/);
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "HAS_REPO");
+    assert.match(await page.locator("#inspector-content").innerText(), /From: Project\s+To: Repo/);
     assert.equal(await page.locator(".entity.selected").count(), 0);
     const selectedEdges = () => page.evaluate(() => graphView.graph.filterEdges((_id, attrs) => attrs.selected).map(key => JSON.parse(key)));
     assert.deepEqual(await selectedEdges(), [["p", "HAS_REPO", "r"]]);
-    assert.equal(await page.evaluate(() => document.activeElement?.id === "details"), false);
+    assert.equal(await page.evaluate(() => document.activeElement?.id === "inspector-content"), false);
 
     const refresh = async () => {
-      await page.locator("#refresh").click();
-      await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#refresh")?.disabled);
+      await page.locator("#reload").click();
+      await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#reload")?.disabled);
     };
     await store.execute({ action: "upsert_entity", id: "a", entity_type: "Project", name: "Another project" });
     await store.execute({ ...edge, from: "a", source: "different relationship before p" });
@@ -251,21 +254,21 @@ test("rendered canvas taps inspect a directed edge and node; refresh tracks evid
       await release.promise;
       await route.continue();
     }, { times: 1 });
-    await page.locator("#details .relation").filter({ hasText: "To: Repo" }).focus();
-    await page.locator("#refresh").evaluate(button => (button as HTMLButtonElement).click());
+    await page.locator("#inspector-content .relation").filter({ hasText: "To: Repo" }).focus();
+    await page.locator("#reload").evaluate(button => (button as HTMLButtonElement).click());
     try {
       await requested.promise;
-      await page.locator("#search").evaluate(input => input.dispatchEvent(new Event("input")));
+      await page.locator("#entity-search").evaluate(input => input.dispatchEvent(new Event("input")));
       assert.match(await page.locator("#status").innerText(), /Reading local graph/);
     } finally { release.resolve(); }
-    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#refresh")?.disabled);
+    await page.waitForFunction(() => !document.querySelector<HTMLButtonElement>("#reload")?.disabled);
     assert.equal(await page.locator(":focus").innerText(), "To: Repo");
     assert.deepEqual(await selectedEdges(), [["p", "HAS_REPO", "r"]]);
-    assert.match(await page.locator("#details").innerText(), /updated evidence/);
-    assert.doesNotMatch(await page.locator("#details").innerText(), /different relationship/);
+    assert.match(await page.locator("#inspector-content").innerText(), /updated evidence/);
+    assert.doesNotMatch(await page.locator("#inspector-content").innerText(), /different relationship/);
     await store.execute({ action: "delete_edge", from: "p", to: "r", edge_type: "HAS_REPO" });
     await refresh();
-    assert.match(await page.locator("#details").innerText(), /relationship is no longer present/);
+    assert.match(await page.locator("#inspector-content").innerText(), /relationship is no longer present/);
     assert.deepEqual(await selectedEdges(), []);
     await page.locator(".entity").filter({ hasText: "Another project" }).click();
     await page.getByRole("button", { name: "Inspect HAS_REPO evidence" }).click();
@@ -275,10 +278,10 @@ test("rendered canvas taps inspect a directed edge and node; refresh tracks evid
       await route.fulfill({ response, json: { ...graph, edges: [], truncated: true } });
     }, { times: 1 });
     await refresh();
-    assert.match(await page.locator("#details").innerText(), /relationship is not in the refreshed snapshot/);
+    assert.match(await page.locator("#inspector-content").innerText(), /relationship is not in the refreshed snapshot/);
     assert.deepEqual(await selectedEdges(), []);
     const node = await page.evaluate(() => graphView.renderer.graphToViewport(graphView.graph.getNodeAttributes("n:r") as { x: number; y: number }));
     await page.mouse.click(graph.x + node.x, graph.y + node.y);
-    assert.equal(await page.locator("#details h2").innerText(), "Repo");
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "Repo");
   } finally { await browser?.close(); await store.close(); await stopService(store.path); await rm(dir, { recursive: true, force: true }); }
 });

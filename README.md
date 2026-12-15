@@ -10,7 +10,7 @@ Mnemos stores named things, the relationships between them, and references to
 their sources in a local knowledge graph. Start with projects, repositories,
 and environments. Add your own types in YAML when your work needs them.
 
-[Get started](docs/getting-started.md) · [Read the docs](docs/README.md) · [Report an issue](https://github.com/LaurIndustries/mnemos/issues)
+[Get started](docs/getting-started.md) · [Try the explorer](#try-the-browser-explorer) · [Read the docs](docs/README.md) · [v0.9.0](https://github.com/LaurIndustries/mnemos/tree/v0.9.0)
 
 ## Try a handoff
 
@@ -38,22 +38,24 @@ claim. No model or agent required for the [terminal walkthrough](docs/getting-st
 | Explain how things connect | Follow directed relationships, such as a Terragrunt repo calling a module or a repo targeting an environment. |
 | Check where a fact came from | Attach a file path, URL, or other source reference to an entity or relationship. |
 | Fit the graph to your work | Define your own types, attributes, and allowed relationships in [YAML](docs/ontology.md). |
-| See the bigger picture | Open the local [read-only explorer](docs/operations.md#graph-explorer) to follow links and inspect evidence. |
+| Investigate the graph | Follow directed edges and inspect their sources in the [read-only explorer](docs/operations.md#graph-explorer). Browse and focus up to 20,000 entities and 20,000 relationships. |
 
 ## Get started
 
 Use **Node 22.19.0+** and keep optional npm dependencies enabled; they supply
 the native database binary. Linux x64 is the automated release target.
 
-For the terminal commands, install from npm:
+Once 0.9.0 is published, install from npm. Until then, [build the tag locally](docs/getting-started.md#install-from-source-or-a-tarball).
 
 ```bash
-npm install -g @laurindustries/mnemos@0.8.0
+npm install -g @laurindustries/mnemos@0.9.0
 ```
 
 Pi, OpenCode, and [MCP clients](docs/mcp.md) connect to the running service.
-Use the CLI to start or stop it; a project-local CLI install works too. Upgrading from 0.3.1? [Rename your settings](docs/operations.md#rename-settings-from-031)
-before starting 0.8.0. Your database stays where it is.
+Use the CLI to start or stop it; a project-local CLI install works too. If the
+service is already running, run `knowledge-graph service restart` after upgrading
+to load the new explorer. Upgrading from 0.3.1? [Rename your settings](docs/operations.md#rename-settings-from-031)
+first. Your database stays where it is.
 
 | Using | Start here |
 | --- | --- |
@@ -61,6 +63,22 @@ before starting 0.8.0. Your database stays where it is.
 | OpenCode 2 | [Load the native plugin](docs/getting-started.md#connect-opencode-2) |
 | An MCP client | [Install the local MCP server](docs/mcp.md) |
 | A terminal | [Create and query a scratch graph](docs/getting-started.md#try-it-from-the-terminal) |
+
+## Try the browser explorer
+
+```bash
+knowledge-graph service start
+knowledge-graph explorer
+```
+
+Choose **Try demo**, press `Ctrl/Cmd+K`, and search for `payments`. Select
+`payments-api`, then click the **depends on** arrow to `event-bus` to see the
+evidence and open its highlighted source preview. **Table** lets you select the
+same relationship without using the canvas.
+
+The Payments demo is synthetic and does not add facts to your database. The live
+workspace shows stored source references, not verified revisions or claim history.
+See the [full walkthrough](docs/operations.md#try-the-payments-demo).
 
 ## Know what you’re storing
 
@@ -77,4 +95,4 @@ before starting 0.8.0. Your database stays where it is.
 - **Edit the schema manually.** The graph tool writes facts, not the
   [ontology YAML](docs/ontology.md#edit-the-ontology).
 
-[CLI and tools](docs/cli.md) · [Release checks](docs/release.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
+[CLI and tools](docs/cli.md) · [Release checks](docs/release.md) · [Changelog](CHANGELOG.md) · [Report an issue](https://github.com/LaurIndustries/mnemos/issues) · [MIT license](LICENSE)

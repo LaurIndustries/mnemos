@@ -15,6 +15,7 @@ docs/assets/mnemos-social-preview.png
 docs/branding.md
 docs/cli.md
 docs/development.md
+docs/feature-overview.md
 docs/getting-started.md
 docs/mcp.md
 docs/ontology.md
@@ -60,11 +61,12 @@ src/web/investigation-data.js
 src/web/investigation-graph.js
 src/web/investigation.css
 src/web/investigation.js
-src/web/overview.html
 src/web/mnemos-icon-32.png
 src/web/mnemos-icon.svg
 src/web/mnemos-logo.svg
 src/web/style.css
+src/web/theme.css
+src/web/theme.js
 `.trim().split('\n').map(file => `package/${file}`).sort();
 
 function check(entries) {

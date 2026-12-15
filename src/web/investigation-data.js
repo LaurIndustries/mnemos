@@ -85,9 +85,10 @@ export function safeSourceUrl(value) {
 function fromSnapshot(snapshot) {
   return {
     workspace: liveWorkspace, name: "Local graph", demo: false, historyAvailable: false,
+    database: snapshot.database, schema: snapshot.schema, totalNodes: snapshot.totalNodes, totalEdges: snapshot.totalEdges,
     truncated: snapshot.truncated, history: [], previews: {},
     entities: snapshot.nodes.map(node => ({
-      id: node.id, label: node.name, type: node.entity_type,
+      attributes: node, id: node.id, label: node.name, type: node.entity_type,
       aliases: strings(node.aliases ?? node.alias),
       identifiers: [...strings(node.localPath), ...strings(node.gitlabUrl), ...strings(node.repoPath), ...strings(node.externalId), ...strings(node.externalIds)],
       description: node.description, source: node.source,
@@ -95,7 +96,7 @@ function fromSnapshot(snapshot) {
     relationships: snapshot.edges.map(edge => {
       const id = JSON.stringify([edge.from, edge.edge_type, edge.to]);
       return {
-        id, subject: edge.from, object: edge.to, predicate: edge.edge_type.toLowerCase(),
+        attributes: edge, id, subject: edge.from, object: edge.to, predicate: edge.edge_type.toLowerCase(),
         environment: typeof edge.environment === "string" ? edge.environment : null,
         validFrom: null, validTo: null, recorded: edge.created_at || null, status: "Validity unknown",
         evidence: edge.source || edge.description ? [evidence(id, edge.source || "Stored description", null, null, edge.description || "", {

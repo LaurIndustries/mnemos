@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.9.0]
+
+- Combined catalog browsing and entity investigation in one workspace. Existing
+  `overview.html` bookmarks open the unified explorer.
+- Added shared filters, attribute search, schema inspection, and paginated
+  relationship details alongside Graph, Table, and Timeline.
+- Restored dark mode by default and added a persistent light mode toggle.
+- Added labeled entity cards to the full graph, with compact squares for dense
+  areas, and improved mobile controls and keyboard navigation.
+
 ## [0.8.0]
 
 - Switched the explorer canvas to Sigma.js, with keyboard-accessible zoom controls

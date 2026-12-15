@@ -87,12 +87,12 @@ test("explorer loads 20,000 nodes and 20,000 edges and clusters by type by defau
         assert.ok(a.maxX < b.minX || b.maxX < a.minX || a.maxY < b.minY || b.maxY < a.minY, "type clusters must not overlap");
       }
     }
-    assert.equal(await page.getByLabel("Layout").inputValue(), "type");
+    assert.equal(await page.getByLabel("Graph layout").inputValue(), "type");
     assert.doesNotMatch(await page.locator("#status").innerText(), /SNAPSHOT LIMITED/);
     assert.equal(await page.locator(".entity").count(), 100);
     if (process.env.PI_KG_SCALE_SCREENSHOT) await page.screenshot({ path: process.env.PI_KG_SCALE_SCREENSHOT });
     await page.getByRole("button", { name: "Next results page" }).press("Enter");
-    assert.equal(await page.locator("#page-range").innerText(), "101–200 of 20000");
+    assert.equal(await page.locator("#range").innerText(), "101–200 of 20000");
     assert.equal(await page.locator(".entity").count(), 100);
     await page.getByRole("button", { name: "Zoom in" }).press("Enter");
     assert.ok(await page.evaluate(() => graphView.renderer.getCamera().ratio) < 1);
@@ -101,25 +101,25 @@ test("explorer loads 20,000 nodes and 20,000 edges and clusters by type by defau
 
     await page.locator("#context").uncheck();
     const searchStart = performance.now();
-    await page.locator("#search").fill("project 3999");
+    await page.locator("#entity-search").fill("project 3999");
     await page.waitForFunction(() => document.querySelectorAll(".entity").length === 1);
     await nextPaint(page);
     const searchMs = performance.now() - searchStart;
     await page.locator(".entity").click();
-    assert.equal(await page.locator("#details h2").innerText(), "project 3999");
+    assert.equal(await page.locator("#inspector-content h2").innerText(), "project 3999");
     await page.getByRole("button", { name: "Inspect HAS_REPO evidence" }).click();
-    assert.match(await page.locator("#details").innerText(), /scale fixture/);
-    await page.locator("#search").fill("project-0");
-    await page.getByRole("button", { name: "project 0 Project", exact: true }).click();
-    assert.match(await page.locator("#details").innerText(), /Outgoing \(4000\)/);
-    assert.equal(await page.locator("#details .relation-row").count(), 50);
+    assert.match(await page.locator("#inspector-content").innerText(), /scale fixture/);
+    await page.locator("#entity-search").fill("project-0");
+    await page.getByRole("option", { name: "project 0 Project", exact: true }).click();
+    assert.match(await page.locator("#inspector-content").innerText(), /Outgoing \(4000\)/);
+    assert.equal(await page.locator("#inspector-content .relation-row").count(), 50);
     await page.getByRole("button", { name: "Next outgoing relationships" }).press("Enter");
     assert.match(await page.locator(".relation-pages").innerText(), /51–100 of 4000/);
 
     await store.execute({ action: "upsert_entity", entity_type: "Project", name: "Beyond limit", id: "zzz" });
     await store.execute({ action: "upsert_edge", edge_type: "HAS_REPO", from: "zzz", to: "repo-0" });
     await store.execute({ action: "upsert_edge", edge_type: "HAS_REPO", from: "project-1", to: "repo-2" });
-    await page.locator("#refresh").click();
+    await page.locator("#reload").click();
     await page.waitForFunction(() => document.getElementById("status")?.textContent?.includes("20002 total relationships"));
     await page.locator("#reset").click();
     await nextPaint(page);

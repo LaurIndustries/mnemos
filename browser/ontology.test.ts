@@ -27,7 +27,7 @@ test("browser renders and searches custom ontology attributes and directed const
     browser = await chromium.launch({headless: true, executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH, args: ["--enable-unsafe-swiftshader"]});
     const page = await browser.newPage(); const errors: string[] = []; page.on("pageerror", e => errors.push(e.message));
     await page.goto(new URL("overview.html", await graph.url()).href); await page.waitForFunction(() => document.querySelector("#status")?.textContent?.includes("2 total entities"));
-    const swatches = () => page.locator(".legend span").evaluateAll(items => items.map(item => [
+    const swatches = () => page.locator(".type-name").evaluateAll(items => items.map(item => [
       item.textContent!, (item as HTMLElement).style.getPropertyValue("--entity-color"),
     ] as const));
     const colors = new Map(await swatches());
@@ -45,10 +45,10 @@ test("browser renders and searches custom ontology attributes and directed const
     await page.waitForFunction(() => document.querySelector("#status")?.textContent?.includes("3 total entities"));
     assert.deepEqual(new Map(await swatches()), colors);
     assert.equal(await marker("worker"), serviceColor);
-    await page.locator("#context").uncheck(); await page.locator("#search").fill("unique custom owner"); assert.equal(await page.locator(".entity").count(), 1);
-    await page.locator(".entity").click(); assert.match(await page.locator("#details").innerText(), /Unique custom owner/);
-    await page.getByRole("button", {name: "Inspect SERVES evidence"}).click(); assert.match(await page.locator("#details").innerText(), /0.75/);
-    await page.locator("#schema").click(); assert.match(await page.locator("#details").innerText(), /Service \(role=api\) → Environment/);
-    assert.match(await page.locator("#details").innerText(), /api, worker/); assert.deepEqual(errors, []);
+    await page.locator("#context").uncheck(); await page.locator("#entity-search").fill("unique custom owner"); assert.equal(await page.locator(".entity").count(), 1);
+    await page.locator(".entity").click(); assert.match(await page.locator("#inspector-content").innerText(), /Unique custom owner/);
+    await page.getByRole("button", {name: "Inspect SERVES evidence"}).click(); assert.match(await page.locator("#inspector-content").innerText(), /0.75/);
+    await page.locator("#schema").click(); assert.match(await page.locator("#inspector-content").innerText(), /Service \(role=api\) → Environment/);
+    assert.match(await page.locator("#inspector-content").innerText(), /api, worker/); assert.deepEqual(errors, []);
   } finally { await browser?.close(); await graph.close(); await stopService(graph.path); await rm(dir, {recursive: true, force: true}); }
 });

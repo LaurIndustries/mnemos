@@ -7,17 +7,19 @@ export function investigationCanvas(container, layer, handlers) {
   const Sigma = window.Sigma;
   let graph = new Graph();
   let renderer;
+  let accent = document.documentElement.dataset.theme === "light" ? "#285ee6" : "#79bcff";
   const points = new Map();
   const cards = new Map();
   let root = null;
   let bounds;
+  let columnWidth = 246;
   let pendingFit = false;
   const key = id => `n:${id}`;
   try {
     const { pathLine, pathCurved, pathLoop, extremityArrow, layerPlain } = Sigma.rendering;
     renderer = new Sigma(graph, container, {
       settings: { enableEdgeEvents: true, renderLabels: false, renderEdgeLabels: true, edgeLabelAnchors: "allNodes",
-        itemSizesReference: "screen", stagePadding: 84, minCameraRatio: 0.18, maxCameraRatio: 8,
+        itemSizesReference: "screen", stagePadding: 68, minCameraRatio: 0.18, maxCameraRatio: 8,
         gestureTarget: "shared", edgePickingPadding: 9, allowInvalidContainer: true },
       primitives: { edges: { paths: [pathLine(), pathCurved(), pathLoop()], layers: [layerPlain()],
         extremities: [extremityArrow({ lengthRatio: 6, widthRatio: 4 })], defaultHead: "arrow" } },
@@ -28,17 +30,21 @@ export function investigationCanvas(container, layer, handlers) {
           labelVisibility: ({ active }, { isHovered }) => active || isHovered ? "visible" : "hidden",
           labelColor: "#c9f8ff", labelBackgroundColor: "#11252d", labelBackgroundPadding: 4,
           size: ({ active }, { isHovered }) => active || isHovered ? 2 : 1.3,
-          color: ({ active }, { isHovered }) => active || isHovered ? "#53dbf2" : "#60748a",
+          color: ({ active }, { isHovered }) => active || isHovered ? accent : "#8196b5",
           depth: ({ active }, { isHovered }) => active || isHovered ? "topEdges" : "edges", cursor: "pointer",
         },
       },
+    });
+    window.addEventListener("themechange", () => {
+      accent = document.documentElement.dataset.theme === "light" ? "#285ee6" : "#79bcff";
+      renderer.refresh();
     });
     renderer.on("clickEdge", ({ edge }) => handlers.edge(graph.getEdgeAttribute(edge, "id")));
     renderer.on("clickNode", ({ node }) => handlers.node(graph.getNodeAttribute(node, "id")));
     renderer.on("afterRender", syncCards);
     new ResizeObserver(() => {
       if (!container.clientWidth || !container.clientHeight) return;
-      const padding = container.clientWidth < 500 ? 58 : 84;
+      const padding = container.clientWidth < 500 ? 56 : 68;
       if (renderer.getSetting("stagePadding") !== padding) renderer.setSetting("stagePadding", padding);
       if (pendingFit) { pendingFit = false; fit(true); }
       renderer.refresh();
@@ -70,7 +76,7 @@ export function investigationCanvas(container, layer, handlers) {
       const direction = neighbor?.subject === id ? -1 : 1;
       let point;
       for (let distance = 1; !point; distance++) {
-        const x = base.x + direction * 246 * distance;
+        const x = base.x + direction * columnWidth * distance;
         for (const lane of [0, 1, -1, 2, -2]) {
           const y = base.y + lane * 136;
           if (!occupied.has(`${x},${y}`)) { point = { x, y }; break; }
@@ -101,13 +107,17 @@ export function investigationCanvas(container, layer, handlers) {
       if (!renderer) return;
       const reset = root !== nextRoot || !bounds;
       root = nextRoot;
-      if (reset) { points.clear(); bounds = undefined; }
+      if (reset) {
+        points.clear(); bounds = undefined;
+        // Match a three-column, five-lane neighborhood to the viewport aspect.
+        columnWidth = Math.max(156, 272 * container.clientWidth / Math.max(1, container.clientHeight));
+      }
       positionNodes(nodes, edges);
       bounds ??= bbox(nodes.map(node => node.id), true);
       const pathNodes = new Set(path.flatMap(edge => [edge.subject, edge.object]));
       const pathEdges = new Set(path.map(edge => edge.id));
       const next = new Graph();
-      for (const node of nodes) next.addNode(key(node.id), { id: node.id, ...points.get(node.id), color: selection === node.id || pathNodes.has(node.id) ? "#53dbf2" : node.color });
+      for (const node of nodes) next.addNode(key(node.id), { id: node.id, ...points.get(node.id), color: selection === node.id || pathNodes.has(node.id) ? accent : node.color });
       for (const edge of edges) next.addDirectedEdgeWithKey(`e:${edge.id}`, key(edge.subject), key(edge.object), {
         id: edge.id, label: predicateLabel(edge.predicate), active: selection === edge.id || pathEdges.has(edge.id),
       });

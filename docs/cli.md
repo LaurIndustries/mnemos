@@ -62,10 +62,14 @@ knowledge-graph explorer --url
 
 The explorer is on by default. If the running owner has it disabled, restart
 without `MNEMOS_EXPLORER=0`. The `explorer` command connects to the running
-owner and tries to open your
-browser. It prints JSON with the `url` and an `opened` flag. If the opener
-fails, open the printed URL manually. `--url` prints just the URL without
-launching a browser. See [explorer privacy and operation](operations.md#graph-explorer).
+owner and tries to open the graph workspace in your browser. It prints
+JSON with the `url` and an `opened` flag. If the opener fails, open the printed URL
+manually. `--url` prints just the URL without launching a browser.
+
+Choose **Try demo** for a [guided evidence and impact walkthrough](operations.md#try-the-payments-demo),
+or use the [catalog filters and schema](operations.md#graph-overview) in the same workspace.
+See [explorer privacy and operation](operations.md#graph-explorer) before opening
+it on a shared machine.
 
 ### Flags and JSON input
 

@@ -11,8 +11,9 @@ export interface ExplorerServer {
 }
 
 const webAssets = {
+  "theme.css": "text/css; charset=utf-8",
+  "theme.js": "text/javascript; charset=utf-8",
   "index.html": "text/html; charset=utf-8",
-  "overview.html": "text/html; charset=utf-8",
   "investigation.css": "text/css; charset=utf-8",
   "investigation.js": "text/javascript; charset=utf-8",
   "investigation-data.js": "text/javascript; charset=utf-8",
@@ -31,7 +32,7 @@ const graphAssets = {
 };
 
 export const explorerPaths = new Set([
-  "/", "/api/graph", ...[...Object.keys(webAssets), ...Object.keys(graphAssets)].map(file => `/${file}`),
+  "/", "/overview.html", "/api/graph", ...[...Object.keys(webAssets), ...Object.keys(graphAssets)].map(file => `/${file}`),
 ]);
 
 /** Read-only handler reusable by the shared HTTP service and isolated explorer tests. */
@@ -82,7 +83,8 @@ export async function createExplorerHandler(snapshot: (signal: AbortSignal) => P
           res.end(body);
         } finally { res.off("close", onClose); }
       } else {
-        const asset = assets.get(name);
+        // Old catalog bookmarks now open the same workspace.
+        const asset = assets.get(name === "overview.html" ? "index.html" : name);
         if (!asset) return reply(404, "Not found");
         res.writeHead(200, { "Content-Type": asset.type });
         res.end(asset.data);

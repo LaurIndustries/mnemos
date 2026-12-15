@@ -90,35 +90,57 @@ On a shared machine, use `MNEMOS_EXPLORER=0 knowledge-graph service start`
 (or `service restart` if it is already running). The owner keeps its current
 setting until restarted.
 
-The default **Investigation** view reads the authorized local snapshot. Search by
-name, alias, repository path, or external ID (`Ctrl/Cmd+K`), then select a
-directed relationship in **Graph** or **Table** to inspect its sources. Filter by
-environment and predicate, expand one hop at a time (up to 40 relationships), or
-choose **Show dependents** to trace incoming `depends on` relationships. Traces
-stop after five hops or 100 visited entities and disclose partial results.
+### Investigation
 
-Choose **Try demo** (or open `?workspace=payments-demo`) for the synthetic
-payments example with evidence revisions, a line-highlighted source preview,
-conflicting claims, and **Timeline** history. The live snapshot supplies stored
-source references and recorded timestamps, not verified evidence revisions or
-historical claims. **As of date** queries effective time at 00:00 UTC using
-start-inclusive, end-exclusive intervals; unknown validity is listed separately
-in **Table**, not inferred from recorded time. **Copy view link** saves the
-investigation scope and selection without including evidence excerpts.
+The workspace opens on the running owner's full local snapshot. Select a node to
+inspect it, then choose **Focus entity** to investigate its neighborhood.
+Search by name, alias, repository path, or external ID (`Ctrl/Cmd+K`), then select
+a directed relationship in **Graph** or **Table** to inspect its sources. Filter by
+environment and relationship type, expand one hop at a time (up to 40
+neighborhood relationships), or choose **Show dependents** to trace incoming
+`depends on` relationships. Traces stop after five hops or 100 visited entities
+and disclose partial results. The canvas requires WebGL 2; **Table** works without it.
 
-**Graph overview** opens the full-snapshot view (`overview.html`), which retains
-the original browse and layout controls:
+The live snapshot supplies stored source references and recorded timestamps, not
+verified evidence revisions or historical claims. **As of date** queries
+effective time at 00:00 UTC using start-inclusive, end-exclusive intervals.
+Unknown validity is listed separately in **Table**, not inferred from recorded
+time. **Copy view link** preserves the workspace, selection, and filters without
+including evidence excerpts. A link does not publish the graph or grant access;
+it may still contain search terms, entity IDs and other scope identifiers.
+
+### Try the Payments demo
+
+Choose **Try demo** in the top bar, or append `?workspace=payments-demo` to the
+explorer URL. The demo uses built-in synthetic data and does not write to the
+live graph.
+
+1. Search for `payments` and select `payments-api`. In **Graph**, select the
+   **depends on** arrow to `event-bus`, or select the same row in **Table**.
+2. In the inspector, open the supporting reference from
+   `deploy/values-prod.yaml` at revision `a4d19ef`. **Open source** highlights
+   lines 18–20. The disputed claim also shows a contradicting reference.
+3. Focus `event-bus`, set **Environment** to `production`, choose **Show
+   dependents**, and select `payments-worker` to highlight the two-hop path
+   through `payments-api`.
+4. Refocus `payments-api`, then compare **Table** as of `2025-03-04` and
+   `2025-03-05`. **Timeline** shows the superseded ownership claim and separates
+   its effective date from when it was recorded.
+
+### Graph overview
+
+The catalog and investigation share a single workspace. Old `overview.html`
+bookmarks open the same tool. Use these controls to browse the snapshot:
 
 - Search names, IDs, descriptions, paths, URLs, and other string attributes.
   Every search term must match; name matches appear first, with connected entities
   listed separately. Filter entities by type, repository kind, or stage. Use
-  **Draw edges** to choose which relationship type the graph draws.
+  **Relationships** to choose which relationship types the graph draws.
 - Select a node or arrow to inspect attributes, evidence, and incoming or
   outgoing relationships. Following a relationship can reveal an entity without
   clearing your filters. **Back** and **Forward** restore the selection and filters.
-- **Focus neighborhood** limits the graph to the selected entity and its immediate
-  neighbors, subject to your filters. **Exit neighborhood** removes that limit
-  without resetting the filters.
+- **Focus entity** shows a neighborhood with expandable relationships.
+  **All entities** returns to the filtered overview.
 - The default **Type clusters** layout groups entities by type. Each type,
   including custom types, gets a stable color generated from its name.
   Switch **Layout** to **Connections** to group by links instead. Use
